@@ -179,7 +179,8 @@ func main() {
 	})
 	declare := func() error {
 		_, _, err := c.call(ctx, http.MethodPut, pagesHook,
-			[]map[string]string{{"id": "jobs", "title": "Media Transcoder", "file": "index.html"}})
+			[]map[string]any{{"id": "jobs", "title": "Media Transcoder", "file": "index.html",
+				"sidebar": map[string]string{"section": "activity"}}})
 		return err
 	}
 	go c.serve(ctx, pagesHook, declare, func(raw json.RawMessage) (any, error) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,16 +23,24 @@ type Rule struct {
 	Type    string `json:"type"` // auto or manual
 	Enabled bool   `json:"enabled"`
 	Profile int    `json:"profile"`
-	// From and To ("01:00") are the hours the job may run; empty is any time.
-	From string `json:"from,omitempty"`
-	To   string `json:"to,omitempty"`
+	// Watch is what the job works on: new downloads or a folder. Jobs saved
+	// before it existed are new downloads when auto and a folder when manual.
+	Watch string `json:"watch,omitempty"`
+	// Grid is the hours the job may run: one string of 24 digits per weekday,
+	// Sunday first, "1" for an hour that is allowed. Empty is any time. From
+	// and To ("01:00") are the older way to say it.
+	Grid []string `json:"grid,omitempty"`
+	From string   `json:"from,omitempty"`
+	To   string   `json:"to,omitempty"`
 
-	// Auto: empty lists match everything. Folders are Library folder ids.
+	// New downloads: empty lists match everything. Folders are Library folder ids.
 	Media   []string `json:"media,omitempty"`
 	Folders []int64  `json:"folders,omitempty"`
 
-	// Manual.
+	// A folder: Source is one the owner chose, Libs are Library folders whose
+	// folders are worked on too.
 	Source   string    `json:"source,omitempty"`
+	Libs     []int64   `json:"libs,omitempty"`
 	Replace  bool      `json:"replace,omitempty"`
 	Dest     string    `json:"dest,omitempty"`
 	Schedule string    `json:"schedule,omitempty"` // "", daily or weekly
@@ -44,7 +53,25 @@ type Rule struct {
 const (
 	ruleAuto   = "auto"
 	ruleManual = "manual"
+
+	watchDownloads = "downloads"
+	watchFolder    = "folder"
 )
+
+// watch is what the job works on.
+func (r Rule) watch() string {
+	switch {
+	case r.Watch == watchDownloads || r.Watch == watchFolder:
+		return r.Watch
+	case r.Type == ruleManual:
+		return watchFolder
+	}
+	return watchDownloads
+}
+
+// lane is the list a job's place in the order matters in: the first auto job
+// for new downloads that matches wins.
+func (r Rule) lane() string { return r.Type + "/" + r.watch() }
 
 // rules is the saved jobs and the files-at-once choice made on the dashboard.
 type rules struct {
@@ -170,7 +197,7 @@ func (r *rules) up(id int) {
 }
 
 func (r *rules) anyAuto() bool {
-	return slices.ContainsFunc(r.all(), func(x Rule) bool { return x.Type == ruleAuto && x.Enabled })
+	return slices.ContainsFunc(r.all(), func(x Rule) bool { return x.Type == ruleAuto && x.watch() == watchDownloads && x.Enabled })
 }
 
 var errNoFolder = errors.New("its Library folder is not known")
@@ -180,7 +207,7 @@ var errNoFolder = errors.New("its Library folder is not known")
 // then stops the search, so a later job cannot take what was meant for it.
 func (r *rules) match(kind string, folders []int64, unknown bool) (Rule, bool, error) {
 	for _, x := range r.all() {
-		if x.Type != ruleAuto || !x.Enabled || len(x.Media) > 0 && !slices.Contains(x.Media, kind) {
+		if x.Type != ruleAuto || x.watch() != watchDownloads || !x.Enabled || len(x.Media) > 0 && !slices.Contains(x.Media, kind) {
 			continue
 		}
 		if len(x.Folders) > 0 {
@@ -242,8 +269,103 @@ func inWindow(from, to string, now time.Time) bool {
 	return n >= a || n < b
 }
 
+// gridSize is the hours in the weekly grid: seven days of 24.
+const gridSize = 7 * 24
+
+// parseGrid reads the grid the form sends: seven comma separated strings of 24
+// digits. It gives nil, any time, when every hour is on or the text is no grid,
+// and says how many hours are on.
+func parseGrid(text string) (grid []string, on int) {
+	days := strings.Split(text, ",")
+	if len(days) != 7 {
+		return nil, gridSize
+	}
+	for _, d := range days {
+		if len(d) != 24 || strings.Trim(d, "01") != "" {
+			return nil, gridSize
+		}
+		on += strings.Count(d, "1")
+	}
+	if on == gridSize {
+		return nil, on
+	}
+	return days, on
+}
+
+// gridAllows says whether the grid has now's hour on. No grid is any time.
+func gridAllows(grid []string, now time.Time) bool {
+	if len(grid) != 7 || len(grid[0]) != 24 {
+		return true
+	}
+	return grid[now.Weekday()][now.Hour()] == '1'
+}
+
+// hoursOn is how many hours of the week the grid allows.
+func hoursOn(grid []string) int {
+	if len(grid) != 7 {
+		return gridSize
+	}
+	n := 0
+	for _, d := range grid {
+		n += strings.Count(d, "1")
+	}
+	return n
+}
+
+// gridOf is the grid an older job's hours come to, so editing one shows what
+// it did: the hours that start inside its window, or for a daily or weekly job
+// the one it started at.
+func gridOf(x Rule) []string {
+	if len(x.Grid) == 7 {
+		return x.Grid
+	}
+	at, hasFrom := minutes(x.From)
+	if x.Schedule == "" && x.From == "" && x.To == "" {
+		return nil
+	}
+	grid := make([]string, 7)
+	for d := range grid {
+		hours := make([]byte, 24)
+		for h := range hours {
+			hours[h] = '0'
+			switch {
+			case x.Schedule != "":
+				if h == at/60 && (x.Schedule == "daily" || d == x.Day) {
+					hours[h] = '1'
+				}
+			case inWindow(x.From, x.To, time.Date(2001, 1, 1, h, 0, 0, 0, time.UTC)):
+				hours[h] = '1'
+			}
+		}
+		grid[d] = string(hours)
+	}
+	_ = hasFrom
+	return grid
+}
+
+// open says whether a job with these hours may run now.
+func hoursOpen(grid []string, from, to string, now time.Time) bool {
+	if len(grid) == 7 {
+		return gridAllows(grid, now)
+	}
+	return inWindow(from, to, now)
+}
+
 // due says whether a scheduled job should start now.
 func (x Rule) due(now time.Time) bool {
+	if x.Schedule != "" {
+		return x.dueOnce(now)
+	}
+	if x.Type != ruleAuto || x.watch() != watchFolder || !x.Enabled || !hoursOpen(x.Grid, x.From, x.To, now) {
+		return false
+	}
+	// Once in each hour that is allowed.
+	hour := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, now.Location())
+	return x.LastRun.Before(hour)
+}
+
+// dueOnce is due for a job saved before the grid, which runs daily or weekly.
+func (x Rule) dueOnce(now time.Time) bool {
 	if x.Type != ruleManual || !x.Enabled || x.Schedule == "" || !inWindow(x.From, x.To, now) {
 		return false
 	}
@@ -267,30 +389,55 @@ func signature(path string) string {
 	return fmt.Sprintf("%d/%d", st.Size(), st.ModTime().Unix())
 }
 
-// runRule queues what a manual job has not done yet and says how many. retry
+// sources are the folders and files a job works on: the one chosen, and the
+// folders of the Library folders it names.
+func (q *jobs) sources(x Rule) []string {
+	var out []string
+	if x.Source != "" {
+		out = append(out, x.Source)
+	}
+	if len(x.Libs) > 0 && q.hub != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		all, err := q.hub.folders(ctx)
+		if err != nil {
+			log.Printf("job %q: the Library folders could not be read: %v", x.Name, err)
+		}
+		for _, f := range all {
+			if p := filepath.Clean(f.Path); f.Path != "" && slices.Contains(x.Libs, f.ID) && !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// runRule queues what a folder job has not done yet and says how many. retry
 // takes the files that failed before too.
 func (q *jobs) runRule(x Rule, retry bool) int {
 	p := q.profileFor(x.Profile)
 	q.rules.change(x.ID, func(r *Rule) { r.LastRun = time.Now() })
 	queued := 0
-	for _, f := range videosWhere(x.Source, p.types(), func(path string) bool {
-		if x.Dest != "" && x.Dest != x.Source && within(x.Dest, path) {
-			return false
-		}
-		was, seen := x.Done[path]
-		if !seen {
-			return true
-		}
-		outcome, sig, _ := strings.Cut(was, ":")
-		return sig != signature(path) || retry && outcome == "fail"
-	}) {
-		dest := x.Dest
-		// A folder keeps its own layout under the output folder.
-		if rel, err := filepath.Rel(x.Source, filepath.Dir(f)); !x.Replace && err == nil && filepath.IsLocal(rel) {
-			dest = filepath.Join(x.Dest, rel)
-		}
-		if q.addRuleFile(f, p, x, dest) {
-			queued++
+	for _, source := range q.sources(x) {
+		for _, f := range videosWhere(source, p.types(), func(path string) bool {
+			if x.Dest != "" && x.Dest != source && within(x.Dest, path) {
+				return false
+			}
+			was, seen := x.Done[path]
+			if !seen {
+				return true
+			}
+			outcome, sig, _ := strings.Cut(was, ":")
+			return sig != signature(path) || retry && outcome == "fail"
+		}) {
+			dest := x.Dest
+			// A folder keeps its own layout under the output folder.
+			if rel, err := filepath.Rel(source, filepath.Dir(f)); !x.Replace && err == nil && filepath.IsLocal(rel) {
+				dest = filepath.Join(x.Dest, rel)
+			}
+			if q.addRuleFile(f, p, x, dest) {
+				queued++
+			}
 		}
 	}
 	return queued
@@ -310,7 +457,7 @@ func (q *jobs) addRuleFile(src string, p Profile, x Rule, dest string) bool {
 		}
 	}
 	q.add(q.use(&Job{Title: filepath.Base(src), Src: src, Replace: x.Replace, DestDir: dest,
-		Rule: x.ID, RuleName: x.Name, From: x.From, To: x.To}, p))
+		Rule: x.ID, RuleName: x.Name, From: x.From, To: x.To, Grid: x.Grid}, p))
 	return true
 }
 

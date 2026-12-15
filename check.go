@@ -168,7 +168,7 @@ func (q *jobs) look(ctx context.Context, key string, in checkJob, files []string
 	case !ok:
 		return skip("no auto job matches this download")
 	}
-	j.Rule, j.RuleName, j.From, j.To = rule.ID, rule.Name, rule.From, rule.To
+	j.Rule, j.RuleName, j.Grid, j.From, j.To = rule.ID, rule.Name, rule.Grid, rule.From, rule.To
 	q.use(j, q.profileFor(rule.Profile))
 	profile, err := j.Profile.config()
 	if err != nil {
@@ -238,8 +238,8 @@ func (q *jobs) answer(j *Job) checkAnswer {
 	case stateQueued, stateRunning:
 		// HolyArrs shows this after the plugin's name, in a narrow column.
 		reason := "waiting"
-		if j.State == stateQueued && !inWindow(j.From, j.To, time.Now()) {
-			reason = "waiting for " + j.From
+		if j.State == stateQueued && !j.open(time.Now()) {
+			reason = j.hoursNote()
 		}
 		if j.State == stateRunning {
 			reason = fmt.Sprintf("%d%%", int(j.Progress*100))

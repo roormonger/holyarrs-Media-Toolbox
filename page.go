@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -35,6 +36,33 @@ type site struct {
 
 	mu    sync.Mutex
 	paths []string // page names carry an index into this
+	// drafts are job forms left to choose a folder, by number, oldest first.
+	drafts map[int]map[string]string
+	draftN int
+}
+
+// draftMax is how many forms waiting on a folder are kept.
+const draftMax = 20
+
+// keepDraft holds the values of a job form while a folder is chosen.
+func (s *site) keepDraft(v map[string]string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.drafts == nil {
+		s.drafts = map[int]map[string]string{}
+	}
+	s.draftN++
+	s.drafts[s.draftN] = v
+	delete(s.drafts, s.draftN-draftMax)
+	return s.draftN
+}
+
+func (s *site) draft(id string) (map[string]string, int, bool) {
+	n, err := strconv.Atoi(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.drafts[n]
+	return maps.Clone(v), n, err == nil && ok
 }
 
 // id is the short name a path has in page addresses.
@@ -111,7 +139,7 @@ func (v view) pick(want func(link) bool) []link {
 }
 
 func isBack(l link) bool {
-	return l.Href == back.Href || l.Href == jobsBack.Href || l.Href == profilesBack.Href
+	return l.Href == back.Href || l.Href == jobsBack.Href || l.Href == profilesBack.Href || strings.HasPrefix(l.Href, "srcback-")
 }
 
 // tone is the colour of a job state's chip.
@@ -150,10 +178,15 @@ const reload = () => {
 setTimeout(reload, {{.Refresh}} * 1000)
 </script>{{end}}
 <script>
-// HolyArrs 1.4 gives light or dark in the address and in a message. The frame's name keeps it between our pages.
+// HolyArrs gives light or dark in the address and in a message. The frame's name keeps it between our pages.
 (function () {
-	const set = (t) => { if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = window.name = t }
-	set(new URLSearchParams(location.search).get('theme') || window.name)
+	const named = () => window.name[0] === '{' // HolyArrs' own theme, which its script reads from here
+	const set = (t) => {
+		if (t !== 'light' && t !== 'dark') return
+		document.documentElement.dataset.theme = t
+		if (!named()) window.name = t
+	}
+	set(new URLSearchParams(location.search).get('theme') || (named() ? '' : window.name))
 	addEventListener('message', (e) => { if (e.source === parent) set(e.data?.theme) })
 })()
 </script>
@@ -206,6 +239,13 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 	}
 	if values, ok := strings.CutPrefix(name, "rule."); ok {
 		return s.storeRule(ctx, values)
+	}
+	if values, ok := strings.CutPrefix(name, "srcpick."); ok {
+		v, ok := unpackValues(values)
+		if !ok {
+			return s.jobList(ctx, "That job could not be read; try again.", "")
+		}
+		return s.sourcePage(s.keepDraft(v), "")
 	}
 	parts := strings.Split(name, "-")
 	arg := func(i int) (string, bool) {
@@ -292,6 +332,31 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 				return s.render(v)
 			}
 		}
+	case "srcdir", "srcuse", "srcback":
+		if len(parts) < 2 {
+			break
+		}
+		v, n, ok := s.draft(parts[1])
+		if !ok {
+			return s.jobList(ctx, "That page has ended; open the job again.", "")
+		}
+		if parts[0] == "srcback" {
+			return s.render(s.editorView(ctx, ruleFrom(v), ""))
+		}
+		dir := ""
+		if len(parts) > 2 {
+			if dir, ok = arg(2); !ok || !s.granted(dir) {
+				return s.sourcePage(n, "")
+			}
+		}
+		if parts[0] == "srcuse" && dir != "" {
+			v["source"] = dir
+			s.mu.Lock()
+			s.drafts[n] = v
+			s.mu.Unlock()
+			return s.render(s.editorView(ctx, ruleFrom(v), ""))
+		}
+		return s.sourcePage(n, dir)
 	case "roots":
 		v := view{Title: "Choose what to process", Links: []link{back}}
 		for _, r := range s.roots {
@@ -370,6 +435,42 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		return s.start(src, chosen, false, dir)
 	}
 	return http.StatusNotFound, nil
+}
+
+// sourcePage is the folder explorer a job form's source is chosen in: the
+// folders the plugin was given, then the folders inside them. n is the form
+// waiting, and dir the folder open, or empty for the ones given.
+func (s *site) sourcePage(n int, dir string) (int, []byte) {
+	cancel := link{Text: "Back to the job", Href: fmt.Sprintf("srcback-%d.html", n)}
+	if dir == "" {
+		v := view{Title: "Choose a folder", Lines: []string{"These are the folders the plugin was given."}, Links: []link{cancel}}
+		for _, r := range s.roots {
+			v.Links = append(v.Links, link{Text: r.Path, Href: fmt.Sprintf("srcdir-%d-%d.html", n, s.id(r.Path)), Note: r.Name})
+		}
+		return s.render(v)
+	}
+	v := view{Title: filepath.Base(dir), Lines: []string{dir}, Links: []link{cancel,
+		{Text: "Use this folder", Href: fmt.Sprintf("srcuse-%d-%d.html", n, s.id(dir)), Button: true, Kind: "primary"}}}
+	up := link{Text: "Up", Href: fmt.Sprintf("srcdir-%d.html", n)}
+	if parent := filepath.Dir(dir); s.granted(parent) {
+		up.Href = fmt.Sprintf("srcdir-%d-%d.html", n, s.id(parent))
+	}
+	v.Links = append(v.Links, up)
+	shown := 0
+	for _, e := range entries(dir) {
+		if !e.IsDir() {
+			continue
+		}
+		v.Links = append(v.Links, link{Text: e.Name() + "/", Href: fmt.Sprintf("srcdir-%d-%d.html", n, s.id(filepath.Join(dir, e.Name())))})
+		if shown++; shown == 500 {
+			v.Lines = append(v.Lines, "Only the first 500 are shown.")
+			break
+		}
+	}
+	if shown == 0 {
+		v.Lines = append(v.Lines, "There are no folders inside this one.")
+	}
+	return s.render(v)
 }
 
 var posterName = regexp.MustCompile(`^art-[0-9]+\.(jpg|png|webp)$`)

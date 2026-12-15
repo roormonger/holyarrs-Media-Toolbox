@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -163,6 +164,97 @@ func TestJobHours(t *testing.T) {
 	weekly := Rule{Type: ruleManual, Enabled: true, Schedule: "weekly", Day: int(time.Friday), LastRun: at("00:00")}
 	if weekly.due(at("12:00")) || !weekly.due(at("12:00").AddDate(0, 0, 2)) {
 		t.Fatal("a weekly job runs on the wrong day")
+	}
+}
+
+func TestHoursGrid(t *testing.T) {
+	at := func(day, clock string) time.Time {
+		v, _ := time.ParseInLocation("2006-01-02 15:04", "2026-06-"+day+" "+clock, time.Local) // the 10th is a Wednesday
+		return v
+	}
+	if g, on := parseGrid("garbage"); g != nil || on != gridSize {
+		t.Fatal("a bad grid is any time")
+	}
+	row := func(hours ...int) string {
+		b := []byte(strings.Repeat("0", 24))
+		for _, h := range hours {
+			b[h] = '1'
+		}
+		return string(b)
+	}
+	days := []string{row(), row(), row(), row(2, 3), row(), row(), row()}
+	grid, on := parseGrid(strings.Join(days, ","))
+	if on != 2 || !gridAllows(grid, at("10", "02:30")) || gridAllows(grid, at("10", "04:00")) || gridAllows(grid, at("11", "02:30")) {
+		t.Fatal("the grid allows the wrong hours")
+	}
+	if all, _ := parseGrid(strings.Repeat(strings.Repeat("1", 24)+",", 6) + strings.Repeat("1", 24)); all != nil {
+		t.Fatal("every hour on is any time")
+	}
+	watch := Rule{Type: ruleAuto, Watch: watchFolder, Enabled: true, Grid: grid, LastRun: at("10", "01:00")}
+	if watch.due(at("10", "01:30")) || !watch.due(at("10", "02:00")) {
+		t.Fatal("a folder job does not start in its hours")
+	}
+	watch.LastRun = at("10", "02:00")
+	if watch.due(at("10", "02:40")) || !watch.due(at("10", "03:00")) {
+		t.Fatal("a folder job runs more than once an hour")
+	}
+	if (Rule{Type: ruleManual, Enabled: true, LastRun: at("10", "00:00")}).due(at("10", "03:00")) {
+		t.Fatal("a manual job started by itself")
+	}
+	if now := (Job{Grid: grid}); now.open(at("10", "04:00")) || !now.open(at("10", "02:00")) {
+		t.Fatal("a queued job ignores the grid")
+	}
+	old := gridOf(Rule{Type: ruleManual, Schedule: "weekly", Day: int(time.Friday), From: "01:30"})
+	if old[5][1] != '1' || strings.Count(strings.Join(old, ""), "1") != 1 {
+		t.Fatalf("a weekly job came to %v", old)
+	}
+}
+
+// The job form picks a folder on pages of their own and keeps what was typed.
+func TestJobFormChoosesAFolder(t *testing.T) {
+	r := newRig(t, nil)
+	get := func(name string) string {
+		t.Helper()
+		code, body := r.s.file(context.Background(), name)
+		if code != 200 {
+			t.Fatalf("%s: %d", name, code)
+		}
+		return string(body)
+	}
+	root := r.folders["folder 1"]
+	if err := os.MkdirAll(filepath.Join(root, "Films"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	form := map[string]string{"id": "0", "name": "Night films", "type": "auto", "watch": "folder", "profile": "1", "output": "replace"}
+	page := get("srcpick." + strings.TrimPrefix(pack(t, form), "store."))
+	if !strings.Contains(page, root) {
+		t.Fatal("the folders given are not listed")
+	}
+	films := fmt.Sprintf("srcdir-1-%d.html", r.s.id(filepath.Join(root, "Films")))
+	if !strings.Contains(get(fmt.Sprintf("srcdir-1-%d.html", r.s.id(root))), films) {
+		t.Fatal("the folder inside is not listed")
+	}
+	if back := get(fmt.Sprintf("srcuse-1-%d.html", r.s.id(filepath.Join(root, "Films")))); !strings.Contains(back, `value="Night films"`) || !strings.Contains(back, filepath.Join(root, "Films")) {
+		t.Fatal("the chosen folder or the typed name was lost")
+	}
+	if page := get(fmt.Sprintf("srcdir-1-%d.html", r.s.id(os.TempDir()))); strings.Contains(page, "Use this folder") {
+		t.Fatal("a folder outside the given ones could be chosen")
+	}
+	// An auto job that looks in a folder is saved, kept apart from new downloads, and needs an hour.
+	form["source"], form["sure"] = filepath.Join(root, "Films"), "true"
+	get(packRule(t, form))
+	saved := r.q.rules.all()
+	last := saved[len(saved)-1]
+	if last.Name != "Night films" || last.watch() != watchFolder || last.Source != filepath.Join(root, "Films") || last.Grid != nil {
+		t.Fatalf("%+v", saved)
+	}
+	r.q.rules.change(saved[0].ID, func(x *Rule) { x.Enabled = false })
+	if x, ok, _ := r.q.rules.match("movie", nil, false); ok {
+		t.Fatalf("a folder job took a new download: %+v", x)
+	}
+	form["id"], form["grid"] = "0", strings.TrimSuffix(strings.Repeat(strings.Repeat("0", 24)+",", 7), ",")
+	if page := get(packRule(t, form)); !strings.Contains(page, "tick at least one hour") {
+		t.Fatal("a job that never runs was saved")
 	}
 }
 

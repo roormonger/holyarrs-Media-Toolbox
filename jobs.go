@@ -93,12 +93,13 @@ type Job struct {
 	Profile *Profile `json:"profile,omitempty"`
 	Folder  string   `json:"folder,omitempty"`
 
-	// Rule and RuleName are the saved job this came from, and From and To the
-	// hours it may run.
-	Rule     int    `json:"rule,omitempty"`
-	RuleName string `json:"rule_name,omitempty"`
-	From     string `json:"from,omitempty"`
-	To       string `json:"to,omitempty"`
+	// Rule and RuleName are the saved job this came from, and Grid or From and
+	// To the hours it may run.
+	Rule     int      `json:"rule,omitempty"`
+	RuleName string   `json:"rule_name,omitempty"`
+	Grid     []string `json:"grid,omitempty"`
+	From     string   `json:"from,omitempty"`
+	To       string   `json:"to,omitempty"`
 
 	// For the dashboard.
 	Kind     string    `json:"kind,omitempty"` // movie or show
@@ -114,6 +115,17 @@ type Job struct {
 
 func (j *Job) download() bool { return j.Key != "" }
 func (j *Job) active() bool   { return j.State == stateQueued || j.State == stateRunning }
+
+// open says whether the job's hours allow it to run at now.
+func (j *Job) open(now time.Time) bool { return hoursOpen(j.Grid, j.From, j.To, now) }
+
+// hoursNote says what a job outside its hours waits for.
+func (j *Job) hoursNote() string {
+	if len(j.Grid) != 7 && j.From != "" {
+		return "waiting for " + j.From
+	}
+	return "waiting for its hours"
+}
 
 // jobs is the queue and its history, kept in one file so it outlives restarts.
 type jobs struct {
@@ -330,7 +342,7 @@ func (q *jobs) take(ctx context.Context) (*Job, context.Context) {
 		return nil, nil
 	}
 	for _, j := range q.list {
-		if j.State != stateQueued || !inWindow(j.From, j.To, time.Now()) {
+		if j.State != stateQueued || !j.open(time.Now()) {
 			continue
 		}
 		jctx, cancel := context.WithCancel(ctx)

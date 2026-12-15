@@ -22,8 +22,9 @@ Before publishing it: take glibc from a pinned source rather than the build mach
 3. Give it the folders, as paths inside the HolyArrs container, and approve it:
    - **downloads**: the folder HolyArrs imports from. Working files go in a `.transcode` folder inside it.
    - **folder 1** to **folder 7**: optional. Media and output folders for manual jobs. Press Add folder to see them.
-4. Open **Media Transcoder**, go to **Profiles** and check the Default profile.
-5. On **Jobs**, add an auto job. New downloads are only worked on if one matches.
+4. To have it in the sidebar, switch on **In the sidebar** in the plugin's details.
+5. Open **Media Transcoder**, go to **Profiles** and check the Default profile.
+6. On **Jobs**, add an auto job. New downloads are only worked on if one matches.
 
 After a new build, copy the two files again and reload the plugin.
 

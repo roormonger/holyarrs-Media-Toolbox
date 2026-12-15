@@ -234,8 +234,8 @@ func (s *site) dashboard(filter string) (int, []byte) {
 	for _, j := range jobs {
 		if j.active() {
 			// The one running comes first, then the queue in its order.
-			if j.State == stateQueued && !inWindow(j.From, j.To, time.Now()) {
-				j.Message = "waiting for " + j.From
+			if j.State == stateQueued && !j.open(time.Now()) {
+				j.Message = j.hoursNote()
 			}
 			running = append(running, j)
 			continue
