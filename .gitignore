@@ -1,0 +1,5 @@
+dist/
+ffmpeg.gz
+ffprobe.gz
+ld.so
+libs.tar.gz
