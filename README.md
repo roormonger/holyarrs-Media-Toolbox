@@ -64,3 +64,7 @@ The test plugin (Transcode Test) is no longer needed. Its source is in `capabili
     go test ./...
 
 They make short clips with the machine's ffmpeg.
+
+## License
+
+AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. The ffmpeg and glibc that a build carries keep their own licenses.
