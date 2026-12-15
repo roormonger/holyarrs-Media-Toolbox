@@ -11,22 +11,23 @@
 --text:var(--ha-text,#1d1d1f);--muted:var(--ha-text-muted,#6e6e73);--faint:#8e8e93;--accent:var(--ha-accent,#e5352b);--accent-soft:color-mix(in srgb,var(--accent) 10%,transparent);
 --fill:var(--ha-accent-fill,#d42d24);--fill-hover:color-mix(in srgb,var(--fill) 92%,#000);--ok:var(--ha-good,#248a3d);--ok-text:#1a6e2e;--wait:var(--ha-warn,#b25000);--fail:var(--ha-bad,#d70015);--fail-text:#b3000f;
 --seg-thumb:#fff;--shadow:0 1px 1px rgb(0 0 0/2%);
---c1:#f2a600;--c2:#ee7fac;--c3:#00b894;--c4:#6a4ce2;
+
+--c1:var(--accent);--c2:color-mix(in srgb,var(--accent) 45%,var(--surface-1));
 color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]):not([data-ha-mode=light]){
 --bg:var(--ha-bg,#0b0b0c);--surface-1:var(--ha-surface,#161618);--surface-2:var(--ha-surface-2,#1e1e21);--surface-3:var(--ha-surface-3,#2a2a2e);--line:var(--ha-line,rgb(255 255 255/9%));--line-strong:var(--ha-line-strong,rgb(255 255 255/18%));
 --text:var(--ha-text,#f5f5f7);--muted:var(--ha-text-muted,#a1a1a6);--faint:#7c7c80;--accent:var(--ha-accent,#ff453a);--accent-soft:color-mix(in srgb,var(--accent) 16%,transparent);
---ok:var(--ha-good,#30d158);--ok-text:#30d158;--wait:var(--ha-warn,#ffb340);--fail:var(--ha-bad,#ff6961);--fail-text:#ff6961;--seg-thumb:#5a5a5f;--c1:#d28e05;--c2:#e24d8b;--c3:#00a888;--c4:#9887ef;
+--ok:var(--ha-good,#30d158);--ok-text:#30d158;--wait:var(--ha-warn,#ffb340);--fail:var(--ha-bad,#ff6961);--fail-text:#ff6961;--seg-thumb:#5a5a5f;
 --shadow:0 1px 2px rgb(0 0 0/30%)}}
 :root[data-theme=dark],:root[data-ha-mode=dark]{
 --bg:var(--ha-bg,#0b0b0c);--surface-1:var(--ha-surface,#161618);--surface-2:var(--ha-surface-2,#1e1e21);--surface-3:var(--ha-surface-3,#2a2a2e);--line:var(--ha-line,rgb(255 255 255/9%));--line-strong:var(--ha-line-strong,rgb(255 255 255/18%));
 --text:var(--ha-text,#f5f5f7);--muted:var(--ha-text-muted,#a1a1a6);--faint:#7c7c80;--accent:var(--ha-accent,#ff453a);--accent-soft:color-mix(in srgb,var(--accent) 16%,transparent);
---ok:var(--ha-good,#30d158);--ok-text:#30d158;--wait:var(--ha-warn,#ffb340);--fail:var(--ha-bad,#ff6961);--fail-text:#ff6961;--seg-thumb:#5a5a5f;--c1:#d28e05;--c2:#e24d8b;--c3:#00a888;--c4:#9887ef;
+--ok:var(--ha-good,#30d158);--ok-text:#30d158;--wait:var(--ha-warn,#ffb340);--fail:var(--ha-bad,#ff6961);--fail-text:#ff6961;--seg-thumb:#5a5a5f;
 --shadow:0 1px 2px rgb(0 0 0/30%);color-scheme:dark}
 :root[data-theme=light],:root[data-ha-mode=light]{color-scheme:light}
 /* A picked theme, not the default: what the copied look shades by hand follows the theme too, and the
    page draws no background of its own, so the theme's shows through. */
-:root:root[data-ha-custom]{--faint:var(--muted);--ok-text:var(--ok);--fail-text:var(--fail);--seg-thumb:var(--surface-3);--c1:var(--accent);--c2:var(--info);--c3:var(--ok);--c4:var(--wait)}
+:root:root[data-ha-custom]{--faint:var(--muted);--ok-text:var(--ok);--fail-text:var(--fail);--seg-thumb:var(--surface-3)}
 :root[data-ha-custom] body{background:transparent}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -154,12 +155,12 @@ dd span{display:block}
 .ring circle,.ring path{fill:none;stroke-width:21}
 .ring .cut{stroke:var(--surface-1);stroke-width:1.6}
 .ring .none{stroke:var(--surface-3)}
-.ring .c1{stroke:var(--c1)}.ring .c2{stroke:var(--c2)}.ring .c3{stroke:var(--c3)}.ring .c4{stroke:var(--c4)}
+.ring .c1{stroke:var(--c1)}.ring .c2{stroke:var(--c2)}
 .key{width:100%;align-content:start;gap:4px 0;grid-template-columns:minmax(0,1fr) auto;text-align:start}
 .key dt{display:flex;align-items:center;gap:8px}
 .key dd{text-align:end;padding-inline-start:12px}
 .key i{width:10px;height:10px;flex:none;border-radius:3px}
-.key .c1{background:var(--c1)}.key .c2{background:var(--c2)}.key .c3{background:var(--c3)}.key .c4{background:var(--c4)}
+.key .c1{background:var(--c1)}.key .c2{background:var(--c2)}
 .key .total{border-top:1px solid var(--line);padding-top:4px}
 .pager{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:12px}
 .pager i{display:inline-block;width:6px;height:6px;margin:0 3px;border-radius:3px;background:var(--line-strong)}

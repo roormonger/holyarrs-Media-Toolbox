@@ -218,7 +218,7 @@ func (s *site) dashboard(filter string) (int, []byte) {
 	d.SpaceSaved, d.SpaceUnit, _ = strings.Cut(bytesText(sum.Saved), " ")
 	d.Charts = []donut{
 		ring("Processed", wedge{Label: "Movies", Colour: "c1", Value: sum.Movies}, wedge{Label: "Episodes", Colour: "c2", Value: sum.Shows}),
-		ring("Tracks removed", wedge{Label: "Audio", Colour: "c3", Value: sum.Audio}, wedge{Label: "Subtitles", Colour: "c4", Value: sum.Subs}),
+		ring("Tracks removed", wedge{Label: "Audio", Colour: "c1", Value: sum.Audio}, wedge{Label: "Subtitles", Colour: "c2", Value: sum.Subs}),
 	}
 
 	var keep func(row) bool
