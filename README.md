@@ -4,8 +4,8 @@ Re-encodes video and tidies audio and subtitle tracks, for new downloads before 
 
 ## Needs
 
-- HolyArrs with both patches. No system libraries are needed in the image: the plugin carries glibc.
-- For NVIDIA encoders: the NVIDIA runtime and `HOLYARRS_PLUGIN_GPU=true`.
+- HolyArrs 1.4.2 or newer. No system libraries are needed in the image: the plugin carries glibc.
+- For NVIDIA encoders: the NVIDIA runtime, `HOLYARRS_PLUGIN_GPU=true`, and HolyArrs running as a normal user (`PUID` and `PGID`), not root.
 
 ## Build
 
@@ -27,8 +27,6 @@ Before publishing it: take glibc from a pinned source rather than the build mach
 6. On **Jobs**, add an auto job. New downloads are only worked on if one matches.
 
 After a new build, copy the two files again and reload the plugin.
-
-The test plugin (Transcode Test) is no longer needed. Its source is in `capability-test/`.
 
 ## Try it
 

@@ -25,5 +25,7 @@ fi
 out=dist/transcode
 mkdir -p "$out"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$out/plugin" .
-cp holyarrs-plugin.json "$out/"
+# The developer folder takes only the two files, so the logo goes in the manifest.
+icon=$(base64 <icon.png | tr -d '\n')
+sed "s|\"icon_file\": \"icon.png\"|\"icon\": \"data:image/png;base64,$icon\"|" holyarrs-plugin.json >"$out/holyarrs-plugin.json"
 ls -l "$out"
