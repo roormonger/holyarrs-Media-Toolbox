@@ -45,7 +45,7 @@ The test plugin (Transcode Test) is no longer needed. Its source is in `capabili
 - If it fails, the original is imported, or held for review if you choose.
 - Encoding choices live in profiles, on the Profiles tab. Each job names one. Each has its own working folder. Video already in the chosen codec is copied.
 - **Dashboard** shows recent transcodes, totals, running and finished jobs.
-- **Jobs** holds saved jobs. An auto job picks new downloads by movie or show and by Library folder; the first one that matches wins. A manual job works on a folder or file, when you press Run now or daily or weekly, and leaves alone what it has done.
+- **Jobs** holds saved jobs. An auto job picks new downloads by movie or show and by Library folder; the first one that matches wins. An auto job can instead look in a folder once in each hour you tick. A manual job works on a folder or Library folder when you press Run now, and leaves alone what it has done.
 - A job can be held to hours of the day. A download waiting for them is imported when it is done, or as the original after 48 hours.
 - A profile has the choices of Balun's profile page, except embedding the subtitle files beside a video: those are copied along as they are.
 - The plugin settings page holds what applies to the whole plugin: what to do when a download cannot be processed, files at once, job history and logging. Files at once can also be changed on the Dashboard.

@@ -26,7 +26,6 @@ type editor struct {
 	Libs     []option // Library folders for a folder job
 	NoList   string   // why the Library folders could not be read
 	Profiles []option
-	Types    []option
 	Watches  []option
 	Outputs  []option
 	Grid     []string // the hours that are on, a string of 24 digits per weekday
@@ -211,7 +210,6 @@ func (s *site) ruleForm(ctx context.Context, r Rule) *editor {
 	for _, p := range all {
 		e.Profiles = append(e.Profiles, option{Value: fmt.Sprint(p.ID), Label: p.Name, On: p.ID == chosen})
 	}
-	e.Types = choose(r.Type, ruleAuto, "Auto", ruleManual, "Manual")
 	e.Watches = choose(r.Watch, watchDownloads, "New downloads", watchFolder, "Folder")
 	output := "folder"
 	if r.Replace {
@@ -221,14 +219,19 @@ func (s *site) ruleForm(ctx context.Context, r Rule) *editor {
 	return e
 }
 
-// editorView is the job form's page. problem says why the last save failed.
+// editorView is the job form's page. Auto and manual jobs each have their own
+// form. problem says why the last save failed.
 func (s *site) editorView(ctx context.Context, r Rule, problem string) view {
 	title := "Edit " + r.Name
+	kind := ruleAuto
+	if r.Type == ruleManual {
+		kind = ruleManual
+	}
 	switch {
 	case problem != "":
 		title = "Job not saved"
 	case r.ID == 0:
-		title = "New job"
+		title = "New " + kind + " job"
 	}
 	return view{Tab: "jobs", Title: title, Error: problem, Links: []link{jobsBack}, Editor: s.ruleForm(ctx, r)}
 }
@@ -327,6 +330,8 @@ func (s *site) storeRule(ctx context.Context, packed string) (int, []byte) {
 		// A manual job works on a folder, since there is nothing to wait for.
 		if r.Type == ruleManual || r.Watch == watchFolder {
 			r.Watch = watchFolder
+			// A manual job is only started by hand, so it has no switch.
+			r.Enabled = r.Enabled || r.Type == ruleManual
 			bad = append(bad, s.checkFolderJob(ctx, &r, v["sure"] == "true", on)...)
 		} else {
 			// New downloads are taken as they arrive, so the hours do not apply.
@@ -411,19 +416,19 @@ func (s *site) granted(path string) bool {
 	return slices.ContainsFunc(s.roots, func(r root) bool { return within(r.Path, path) })
 }
 
-const ruleTmpl = `{{define "rule"}}<form id="rule" onsubmit="return false">
+const ruleTmpl = `{{define "rule"}}{{$manual := eq .R.Type "manual"}}<form id="rule" onsubmit="return false">
 <input type="hidden" name="id" value="{{.R.ID}}">
+<input type="hidden" name="type" value="{{.R.Type}}">
 <fieldset><legend>Job</legend>
 <label>Name<input type="text" name="name" maxlength="60" value="{{.R.Name}}"></label>
-<label>Type<select name="type">{{template "options" .Types}}</select></label>
 <label>Profile<select name="profile">{{template "options" .Profiles}}</select></label>
-<label class="check"><input type="checkbox" name="enabled"{{if .R.Enabled}} checked{{end}}> On</label>
-</fieldset>
+{{if not $manual}}<label class="check"><input type="checkbox" name="enabled"{{if .R.Enabled}} checked{{end}}> On</label>
+{{end}}</fieldset>
 <fieldset><legend>Source</legend>
-<label>From<select name="watch">{{template "options" .Watches}}</select><span data-type="auto">Auto jobs can work on new downloads or look in a folder. Manual jobs work on a folder.</span></label>
+{{if $manual}}<input type="hidden" name="watch" value="folder">{{else}}<label>From<select name="watch">{{template "options" .Watches}}</select></label>
 <p class="all note" data-watch="downloads">Tick nothing to match everything.</p>
 <div class="all group" data-watch="downloads"><b>Media type</b>{{range .Media}}<label class="check"><input type="checkbox" data-list="media" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>
-<div class="all group" data-watch="downloads"><b>Library folder</b>{{if .NoList}}<p class="error">{{.NoList}}</p>{{end}}{{range .Folders}}<label class="check"><input type="checkbox" data-list="folders" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>
+<div class="all group" data-watch="downloads"><b>Library folder</b>{{if .NoList}}<p class="error">{{.NoList}}</p>{{end}}{{range .Folders}}<label class="check"><input type="checkbox" data-list="folders" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>{{end}}
 <div class="all group" data-watch="folder"><b>Folder</b><input type="hidden" name="source" value="{{.R.Source}}"><span id="sourcename" class="note"></span>
 <span class="actions"><button type="button" id="choose">Choose folder</button><button type="button" id="unchoose">Clear</button></span>
 <span class="note">Files already done are left alone on the next run.</span></div>
@@ -436,9 +441,8 @@ const ruleTmpl = `{{define "rule"}}<form id="rule" onsubmit="return false">
 <datalist id="places">{{range .Places}}<option value="{{.}}">{{end}}</datalist>
 </fieldset>
 <fieldset id="when"><legend>When</legend>
-<p class="all note" data-watch="downloads">New downloads are taken as they arrive, so hours do not apply to them.</p>
-<p class="all note" data-watch="folder" data-type="manual">A manual job starts when you press Run now, and works only in the hours ticked.</p>
-<p class="all note" data-watch="folder" data-type="auto">An auto job looks for new files once in each hour ticked. Hours use the server's time.</p>
+{{if $manual}}<p class="all note">A manual job starts when you press Run now, and works only in the hours ticked.</p>{{else}}<p class="all note" data-watch="downloads">New downloads are taken as they arrive, so hours do not apply to them.</p>
+<p class="all note" data-watch="folder">An auto job looks for new files once in each hour ticked. Hours use the server's time.</p>{{end}}
 <label class="check all"><input type="checkbox" id="h24"> 24-hour clock</label>
 <div class="all gridwrap"><table class="grid" id="grid"></table></div>
 </fieldset>
@@ -447,18 +451,13 @@ const ruleTmpl = `{{define "rule"}}<form id="rule" onsubmit="return false">
 <script>
 const form = document.getElementById('rule'), f = form.elements
 const show = () => {
-	const manual = f.type.value === 'manual'
-	if (manual) f.watch.value = 'folder'
-	for (const o of f.watch.options) o.disabled = manual && o.value === 'downloads'
-	for (const e of form.querySelectorAll('[data-type],[data-watch]')) {
-		e.hidden = (e.dataset.type || f.type.value) !== f.type.value || (e.dataset.watch || f.watch.value) !== f.watch.value
-	}
+	for (const e of form.querySelectorAll('[data-watch]')) e.hidden = e.dataset.watch !== f.watch.value
 	document.getElementById('when').disabled = f.watch.value !== 'folder'
 	document.getElementById('dest').hidden = f.output.value === 'replace'
 	document.getElementById('sure').hidden = f.output.value !== 'replace'
 	document.getElementById('sourcename').textContent = f.source.value || 'No folder chosen'
 }
-f.type.onchange = f.watch.onchange = f.output.onchange = show
+f.watch.onchange = f.output.onchange = show
 
 // The hours: a box for each hour of each weekday, and a box to tick a whole
 // day, a whole hour of the week, or everything.

@@ -299,6 +299,16 @@ func TestJobsAreMadeOnThePage(t *testing.T) {
 	if !strings.Contains(list, "Kids films") || !strings.Contains(list, "New movies in Kids.") {
 		t.Fatalf("not listed: %s", list)
 	}
+	// Each kind has its own form: a manual job has no downloads to choose.
+	if !strings.Contains(form, ">New downloads</option>") || !strings.Contains(form, `name="enabled"`) {
+		t.Fatal("the auto form is missing its choices")
+	}
+	byHand := get("rule-0-manual.html")
+	for _, not := range []string{">New downloads</option>", `data-list="folders"`, `data-list="media"`, `name="enabled"`, `<select name="type"`} {
+		if strings.Contains(byHand, not) {
+			t.Fatalf("the manual form has %s", not)
+		}
+	}
 	manual := map[string]string{"id": "0", "name": "Old films", "type": "manual", "profile": "1", "source": r.folders["folder 1"], "output": "replace"}
 	if page := get(packRule(t, manual)); !strings.Contains(page, "tick the box") {
 		t.Fatal("replacing needed no confirmation")
