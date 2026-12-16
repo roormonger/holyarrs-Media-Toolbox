@@ -1,19 +1,18 @@
 # Media Transcoder
 
-Re-encodes video and tidies audio and subtitle tracks, for new downloads before HolyArrs imports them, or by hand. Uses jellyfin-ffmpeg, carried inside the program. The probe, plan, encode and check code comes from [Balun](https://github.com/roormonger/balun).
+Re-encodes video and tidies audio and subtitle tracks, for new downloads before HolyArrs imports them, or by hand. Uses jellyfin-ffmpeg and glibc, carried inside the program. The probe, plan, encode and check code comes from [Balun](https://github.com/roormonger/balun).
 
 ## Needs
 
 - HolyArrs 1.4.2 or newer. No system libraries are needed in the image: the plugin carries glibc.
-- For NVIDIA encoders: the NVIDIA runtime, `HOLYARRS_PLUGIN_GPU=true`, and HolyArrs running as a normal user (`PUID` and `PGID`), not root.
+- A 64-bit Intel/AMD or ARM computer. There is no ffmpeg build for 32-bit ARM.
+- For NVIDIA encoders: the NVIDIA runtime, `HOLYARRS_PLUGIN_GPU=true`, and HolyArrs running as a normal user (`PUID` and `PGID`), not root. In rootless Docker, where the install guide uses `0`, HolyArrs still counts that as root and withholds the card.
 
 ## Build
 
     sh build.sh
 
-The first build downloads ffmpeg and checks its hash. glibc is copied from the build machine by `gather-libs.sh`; on Windows run that in WSL first. The result is in `dist/transcode/`.
-
-Before publishing it: take glibc from a pinned source rather than the build machine, and include its licence notices.
+The result is in `dist/transcode/`. ffmpeg and glibc are not kept here: they come from the Go module [holyarrs-ffmpeg-bundle](https://github.com/roormonger/holyarrs-ffmpeg-bundle), at the version `go.mod` names. It holds the official release files, unchanged, and lists their sources and SHA-256 in `SOURCES.md`.
 
 ## Install
 
@@ -66,4 +65,4 @@ They make short clips with the machine's ffmpeg.
 
 ## License
 
-AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. The ffmpeg and glibc that a build carries keep their own licenses.
+AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. A build also carries jellyfin-ffmpeg (GPL) and glibc and GCC libraries (LGPL, GPL with the runtime exception), which keep their own licenses; the module's `SOURCES.md` links their source code.
