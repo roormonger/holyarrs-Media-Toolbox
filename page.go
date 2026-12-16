@@ -240,12 +240,16 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 	if values, ok := strings.CutPrefix(name, "rule."); ok {
 		return s.storeRule(ctx, values)
 	}
-	if values, ok := strings.CutPrefix(name, "srcpick."); ok {
-		v, ok := unpackValues(values)
-		if !ok {
-			return s.jobList(ctx, "That job could not be read; try again.", "")
+	// The job form's folders: the one it works on, or the one it saves to.
+	for prefix, field := range map[string]string{"srcpick.": "source", "destpick.": "dest"} {
+		if values, ok := strings.CutPrefix(name, prefix); ok {
+			v, ok := unpackValues(values)
+			if !ok {
+				return s.jobList(ctx, "That job could not be read; try again.", "")
+			}
+			v["pick"] = field
+			return s.folderPage(s.keepDraft(v), field == "dest", "")
 		}
-		return s.sourcePage(s.keepDraft(v), "")
 	}
 	parts := strings.Split(name, "-")
 	arg := func(i int) (string, bool) {
@@ -343,20 +347,21 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		if parts[0] == "srcback" {
 			return s.render(s.editorView(ctx, ruleFrom(v), ""))
 		}
+		saving := v["pick"] == "dest"
 		dir := ""
 		if len(parts) > 2 {
-			if dir, ok = arg(2); !ok || !s.granted(dir) {
-				return s.sourcePage(n, "")
+			if dir, ok = arg(2); !ok || !s.mayPick(dir, saving) {
+				return s.folderPage(n, saving, "")
 			}
 		}
 		if parts[0] == "srcuse" && dir != "" {
-			v["source"] = dir
+			v[v["pick"]] = dir
 			s.mu.Lock()
 			s.drafts[n] = v
 			s.mu.Unlock()
 			return s.render(s.editorView(ctx, ruleFrom(v), ""))
 		}
-		return s.sourcePage(n, dir)
+		return s.folderPage(n, saving, dir)
 	case "roots":
 		v := view{Title: "Choose what to process", Links: []link{back}}
 		for _, r := range s.roots {
@@ -437,22 +442,41 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 	return http.StatusNotFound, nil
 }
 
-// sourcePage is the folder explorer a job form's source is chosen in: the
+// mayPick says whether a job form may choose this folder. A folder to save to
+// has to be one the plugin may write to.
+func (s *site) mayPick(dir string, saving bool) bool {
+	if saving {
+		return s.writable(dir)
+	}
+	return s.granted(dir)
+}
+
+// folderPage is the folder explorer a job form's folders are chosen in: the
 // folders the plugin was given, then the folders inside them. n is the form
 // waiting, and dir the folder open, or empty for the ones given.
-func (s *site) sourcePage(n int, dir string) (int, []byte) {
+func (s *site) folderPage(n int, saving bool, dir string) (int, []byte) {
 	cancel := link{Text: "Back to the job", Href: fmt.Sprintf("srcback-%d.html", n)}
 	if dir == "" {
-		v := view{Title: "Choose a folder", Lines: []string{"These are the folders the plugin was given."}, Links: []link{cancel}}
+		title, which := "Choose a folder", "These are the folders the plugin was given."
+		if saving {
+			title, which = "Choose the output folder", "These are the folders the plugin may save to."
+		}
+		v := view{Tab: "jobs", Title: title, Lines: []string{which}, Links: []link{cancel}}
 		for _, r := range s.roots {
+			if saving && !r.Write {
+				continue
+			}
 			v.Links = append(v.Links, link{Text: r.Path, Href: fmt.Sprintf("srcdir-%d-%d.html", n, s.id(r.Path)), Note: r.Name})
+		}
+		if len(v.Links) == 1 {
+			v.Lines = []string{"There is no folder to choose. On the Plugins page, give Media Transcoder a folder."}
 		}
 		return s.render(v)
 	}
-	v := view{Title: filepath.Base(dir), Lines: []string{dir}, Links: []link{cancel,
+	v := view{Tab: "jobs", Title: filepath.Base(dir), Lines: []string{dir}, Links: []link{cancel,
 		{Text: "Use this folder", Href: fmt.Sprintf("srcuse-%d-%d.html", n, s.id(dir)), Button: true, Kind: "primary"}}}
 	up := link{Text: "Up", Href: fmt.Sprintf("srcdir-%d.html", n)}
-	if parent := filepath.Dir(dir); s.granted(parent) {
+	if parent := filepath.Dir(dir); s.mayPick(parent, saving) {
 		up.Href = fmt.Sprintf("srcdir-%d-%d.html", n, s.id(parent))
 	}
 	v.Links = append(v.Links, up)

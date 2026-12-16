@@ -190,6 +190,8 @@ fieldset:disabled{opacity:.45}
 .grid th{font-weight:400;color:var(--muted);text-align:center;padding:0}
 .grid th.day,.grid th:first-child{padding-inline-end:12px;text-align:start;white-space:nowrap}
 .grid th.day{color:var(--text)}
+.grid thead th{padding-bottom:12px}
+.grid thead th:first-child{vertical-align:bottom}
 .grid .hn{display:block;min-width:26px;padding-bottom:4px}
 .grid td{padding:0;text-align:center}
 .grid input[type=checkbox]{display:block;width:22px;height:22px;margin:0 auto;border-radius:5px;background:var(--surface-3)}

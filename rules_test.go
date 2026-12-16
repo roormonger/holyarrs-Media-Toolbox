@@ -240,6 +240,25 @@ func TestJobFormChoosesAFolder(t *testing.T) {
 	if page := get(fmt.Sprintf("srcdir-1-%d.html", r.s.id(os.TempDir()))); strings.Contains(page, "Use this folder") {
 		t.Fatal("a folder outside the given ones could be chosen")
 	}
+	// The output folder is chosen the same way, from folders that can be written.
+	toFolder := map[string]string{"id": "0", "name": "Night films", "type": "auto", "watch": "folder", "profile": "1", "output": "folder"}
+	picking := get("destpick." + strings.TrimPrefix(pack(t, toFolder), "store."))
+	if !strings.Contains(picking, "Choose the output folder") {
+		t.Fatal("no folders to save to")
+	}
+	out := filepath.Join(root, "Films")
+	if back := get(fmt.Sprintf("srcuse-2-%d.html", r.s.id(out))); !strings.Contains(back, `name="dest" value="`+out+`"`) {
+		t.Fatal("the output folder was not kept")
+	}
+	for i := range r.s.roots {
+		r.s.roots[i].Write = false
+	}
+	if page := get("destpick." + strings.TrimPrefix(pack(t, form), "store.")); strings.Contains(page, "srcdir-") {
+		t.Fatal("a folder that cannot be written was offered")
+	}
+	for i := range r.s.roots {
+		r.s.roots[i].Write = true
+	}
 	// An auto job that looks in a folder is saved, kept apart from new downloads, and needs an hour.
 	form["source"], form["sure"] = filepath.Join(root, "Films"), "true"
 	get(packRule(t, form))

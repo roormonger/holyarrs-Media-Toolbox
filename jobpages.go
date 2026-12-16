@@ -29,7 +29,6 @@ type editor struct {
 	Watches  []option
 	Outputs  []option
 	Grid     []string // the hours that are on, a string of 24 digits per weekday
-	Places   []string
 }
 
 func (s *site) libraryFolders(ctx context.Context) ([]libraryFolder, error) {
@@ -154,21 +153,6 @@ func (s *site) jobList(ctx context.Context, problem, note string) (int, []byte) 
 	return s.render(v)
 }
 
-// places are the granted folders and what is just inside them, to choose from
-// while typing a path.
-func (s *site) places() []string {
-	var out []string
-	for _, r := range s.roots {
-		out = append(out, r.Path)
-		for _, e := range entries(r.Path) {
-			if e.IsDir() && len(out) < 300 {
-				out = append(out, filepath.Join(r.Path, e.Name()))
-			}
-		}
-	}
-	return out
-}
-
 func (s *site) ruleForm(ctx context.Context, r Rule) *editor {
 	// A job saved with start and end times, or run daily or weekly, shows the
 	// hours it came to, so saving it does not change what it did.
@@ -179,7 +163,7 @@ func (s *site) ruleForm(ctx context.Context, r Rule) *editor {
 		r.Grid, r.Schedule = gridOf(r), ""
 	}
 	r.Watch = r.watch()
-	e := &editor{R: r, Places: s.places(), Grid: r.Grid}
+	e := &editor{R: r, Grid: r.Grid}
 	if len(e.Grid) != 7 {
 		e.Grid = slices.Repeat([]string{strings.Repeat("1", 24)}, 7)
 	}
@@ -436,9 +420,9 @@ const ruleTmpl = `{{define "rule"}}{{$manual := eq .R.Type "manual"}}<form id="r
 </fieldset>
 <fieldset data-watch="folder"><legend>Output</legend>
 <label>Output<select name="output">{{template "options" .Outputs}}</select></label>
-<label class="wide" id="dest">Output folder<input type="text" name="dest" list="places" value="{{.R.Dest}}"></label>
+<div class="all group" id="dest"><b>Output folder</b><input type="hidden" name="dest" value="{{.R.Dest}}"><span id="destname" class="note"></span>
+<span class="actions"><button type="button" id="choosedest">Choose folder</button><button type="button" id="cleardest">Clear</button></span></div>
 <label class="check all" id="sure"><input type="checkbox" name="sure"{{if .R.Replace}} checked{{end}}> Replace the originals<span>Each is deleted once its new file has passed its checks. This cannot be undone.</span></label>
-<datalist id="places">{{range .Places}}<option value="{{.}}">{{end}}</datalist>
 </fieldset>
 <fieldset id="when"><legend>When</legend>
 {{if $manual}}<p class="all note">A manual job starts when you press Run now, and works only in the hours ticked.</p>{{else}}<p class="all note" data-watch="downloads">New downloads are taken as they arrive, so hours do not apply to them.</p>
@@ -455,7 +439,7 @@ const show = () => {
 	document.getElementById('when').disabled = f.watch.value !== 'folder'
 	document.getElementById('dest').hidden = f.output.value === 'replace'
 	document.getElementById('sure').hidden = f.output.value !== 'replace'
-	document.getElementById('sourcename').textContent = f.source.value || 'No folder chosen'
+	for (const n of ['source', 'dest']) document.getElementById(n + 'name').textContent = f[n].value || 'No folder chosen'
 }
 f.watch.onchange = f.output.onchange = show
 
@@ -531,4 +515,6 @@ document.getElementById('save').onclick = () => { location.href = 'rule.' + pack
 // Choosing a folder is a page of its own, so what is typed so far goes with it.
 document.getElementById('choose').onclick = () => { location.href = 'srcpick.' + pack() + '.html' }
 document.getElementById('unchoose').onclick = () => { f.source.value = ''; show() }
+document.getElementById('choosedest').onclick = () => { location.href = 'destpick.' + pack() + '.html' }
+document.getElementById('cleardest').onclick = () => { f.dest.value = ''; show() }
 </script>{{end}}`
