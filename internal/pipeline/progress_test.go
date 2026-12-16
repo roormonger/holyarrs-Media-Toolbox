@@ -12,7 +12,7 @@ import (
 	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
 )
 
-// TestHelperFFmpeg is not a test: runFFmpeg starts this test binary as a stand-in for ffmpeg. It
+// TestHelperFFmpeg is not a test: runFFmpegWatch starts this test binary as a stand-in for ffmpeg. It
 // reports a timestamp that never moves (as ffmpeg does while the muxer waits for a sparse
 // subtitle stream) while the frame count climbs.
 func TestHelperFFmpeg(t *testing.T) {
@@ -29,7 +29,7 @@ func TestHelperFFmpeg(t *testing.T) {
 func TestProgressFollowsFramesWhenTheTimestampStandsStill(t *testing.T) {
 	t.Setenv("BALUN_FAKE_FFMPEG", "1")
 	var got []float64
-	err := runFFmpeg(context.Background(), os.Args[0], []string{"-test.run=^TestHelperFFmpeg$"}, 100, 1000, func(f float64) { got = append(got, f) })
+	err := runFFmpegWatch(context.Background(), os.Args[0], []string{"-test.run=^TestHelperFFmpeg$"}, 100, 1000, func(f float64) { got = append(got, f) }, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

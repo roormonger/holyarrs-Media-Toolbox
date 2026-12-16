@@ -187,37 +187,6 @@ type Profile struct {
 	LegacyStereo *Stereo `json:"stereo,omitempty"`
 }
 
-// Queue limits how much work runs at once: one limit for every kind of job (encodes and
-// remuxes alike), shared by all profiles because there is one GPU.
-type Queue struct {
-	Concurrency int `json:"concurrency"`
-	// FailurePolicy is how the failure policy was saved before it belonged to each profile; it is
-	// only read, to give profiles saved then their policy.
-	FailurePolicy string `json:"failurePolicy,omitempty"`
-}
-
-// Engine is the part of the policy shared by every profile.
-type Engine struct {
-	// WorkDir is scratch space while ffmpeg runs. It can be on a separate drive. It comes from the
-	// WORK_DIR environment variable (when set), not from the GUI.
-	WorkDir  string `json:"workDir"`
-	Progress struct {
-		// DownloadShare is the part of the progress bar (0..1) the real download fills;
-		// the encode fills the rest.
-		DownloadShare float64 `json:"downloadShare"`
-	} `json:"progress"`
-	Queue Queue `json:"queue"`
-	// OnlyArrDownloads makes the watcher process only downloads that a connected app (HolyArrs,
-	// Sonarr or Radarr) sent. Anything else that finishes in a watched category is left alone.
-	OnlyArrDownloads bool `json:"onlyArrDownloads"`
-	// RemoveImported deletes a transcoded file from the output folder once the app that sent the
-	// download says it imported it.
-	RemoveImported bool `json:"removeImported"`
-	// AutoProcess is how automatic processing was switched on for every profile before each profile
-	// had its own type; it is only read, to give profiles saved then their type.
-	AutoProcess bool `json:"autoProcess,omitempty"`
-}
-
 // DefaultProfile returns the defaults decided in the design discussion. Name and
 // Category are left empty for the user to fill in.
 func DefaultProfile() Profile {
@@ -237,15 +206,6 @@ func DefaultProfile() Profile {
 	}}
 	p.Verify.FullDecode, p.Verify.IfLarger = "full", "fail"
 	return p
-}
-
-// DefaultEngine returns the shared defaults.
-func DefaultEngine() Engine {
-	var e Engine
-	e.WorkDir = "/transcoded/.work"
-	e.Progress.DownloadShare = 0.90
-	e.Queue = Queue{Concurrency: 2}
-	return e
 }
 
 var (
@@ -275,8 +235,6 @@ func cleanList(in []string, strip string) []string {
 	}
 	return out
 }
-
-func trimSep(p string) string { return strings.TrimRight(p, `/\`) }
 
 func (v *Video) validateEncoder() error {
 	enc, ok := EncoderByID(v.Encoder)
@@ -345,9 +303,6 @@ func (t *AudioTrack) validate(n int) error {
 	}
 	return nil
 }
-
-// Upgrade fills in settings that profiles saved by older versions lack.
-func (p *Profile) Upgrade() { p.upgrade() }
 
 // upgrade turns the old single stereo setting into an audio track list: the same behaviour
 // as before (the original tracks stay, one stereo AAC track is added first).

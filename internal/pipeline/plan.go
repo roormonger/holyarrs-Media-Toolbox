@@ -543,13 +543,6 @@ func (p Plan) Removed(info *ffmpeg.Info) (audio, subs int) {
 	return audio, subs
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return fmt.Sprintf("%d %s", n, one)
-	}
-	return fmt.Sprintf("%d %s", n, many)
-}
-
 // Headline says in one line what the encode is doing, for under a job's progress bar. ffmpeg does
 // the video, the audio and the subtitles in one pass, so this is what that pass is.
 func (p Plan) Headline() string {

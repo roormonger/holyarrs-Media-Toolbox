@@ -91,18 +91,6 @@ func TestFindExternalSubs(t *testing.T) {
 	}
 }
 
-func TestSidecarNames(t *testing.T) {
-	ext := []ExternalSub{
-		{Lang: "eng", Ext: "srt"}, {Lang: "eng", Ext: "srt"}, {Lang: "fre", Ext: "ass", Forced: true},
-		{Lang: "und", Ext: "srt"}, {Lang: "eng", Ext: "srt", SDH: true},
-	}
-	got := SidecarNames("Show.S01E01.H.265-GRP", ext)
-	want := []string{"Show.S01E01.H.265-GRP.eng.srt", "Show.S01E01.H.265-GRP.eng.2.srt", "Show.S01E01.H.265-GRP.fre.forced.ass", "Show.S01E01.H.265-GRP.srt", "Show.S01E01.H.265-GRP.eng.sdh.srt"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("names: %v", got)
-	}
-}
-
 func extProfile(mode string) config.Profile {
 	p := config.DefaultProfile()
 	p.Subtitles.External = mode

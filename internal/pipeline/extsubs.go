@@ -160,39 +160,6 @@ func FindExternalSubs(video string) []ExternalSub {
 	return out
 }
 
-// SidecarName is the name an external subtitle gets beside a result called outStem: the language
-// and flags follow the name, which is how Sonarr, Radarr and media players read them. n counts
-// files that would otherwise share a name (1 for the first).
-func SidecarName(outStem string, e ExternalSub, n int) string {
-	name := outStem
-	if e.Lang != "und" {
-		name += "." + e.Lang
-	}
-	if e.Forced {
-		name += ".forced"
-	}
-	if e.SDH {
-		name += ".sdh"
-	}
-	if n > 1 {
-		name += fmt.Sprintf(".%d", n)
-	}
-	return name + "." + e.Ext
-}
-
-// SidecarNames gives every subtitle file its name beside a result called outStem, numbering the
-// ones that would collide. The names are in the order of ext.
-func SidecarNames(outStem string, ext []ExternalSub) []string {
-	used := map[string]int{}
-	out := make([]string, len(ext))
-	for i, e := range ext {
-		base := SidecarName(outStem, e, 1)
-		used[base]++
-		out[i] = SidecarName(outStem, e, used[base])
-	}
-	return out
-}
-
 func extLabel(e ExternalSub) string {
 	s := e.Lang
 	if e.Forced {
@@ -261,11 +228,4 @@ func validText(path string) bool {
 		return false
 	}
 	return utf8.Valid(b)
-}
-
-// IsSubtitleFile says whether a file name is one of the subtitle file types (a .idx counts: it
-// goes with a .sub).
-func IsSubtitleFile(name string) bool {
-	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
-	return subExts[ext] || ext == "idx"
 }

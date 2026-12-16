@@ -66,15 +66,6 @@ type runError struct {
 
 func (e *runError) Error() string { return e.msg }
 
-// runFFmpeg runs ffmpeg with the given arguments (which must include "-progress pipe:1")
-// and reports the fraction done (0..1) while it runs. It is judged by the output timestamp
-// against durationSec, and by the frames encoded against totalFrames (0 when unknown),
-// whichever is further: the timestamp can stand still for minutes while the muxer waits for a
-// sparse stream (many subtitle tracks), but the frame count keeps moving. It stops when ctx is cancelled.
-func runFFmpeg(ctx context.Context, ffmpegPath string, args []string, durationSec, totalFrames float64, onProgress func(float64)) error {
-	return runFFmpegWatch(ctx, ffmpegPath, args, durationSec, totalFrames, onProgress, nil, nil)
-}
-
 // hwDecodeBroken says whether ffmpeg's messages show that the GPU cannot decode this video. ffmpeg
 // keeps going after printing them, failing every packet, and gives up only at the end of the file.
 func hwDecodeBroken(stderr string) bool {
@@ -91,8 +82,13 @@ func hwDecodeBroken(stderr string) bool {
 	return false
 }
 
-// runFFmpegWatch is runFFmpeg that also stops ffmpeg as soon as stop(stderr so far) says so, which
-// is then reported as a failure with what ffmpeg had said.
+// runFFmpegWatch runs ffmpeg with the given arguments (which must include "-progress pipe:1")
+// and reports the fraction done (0..1) while it runs. It is judged by the output timestamp
+// against durationSec, and by the frames encoded against totalFrames (0 when unknown),
+// whichever is further: the timestamp can stand still for minutes while the muxer waits for a
+// sparse stream (many subtitle tracks), but the frame count keeps moving. It stops when ctx is
+// cancelled, and as soon as stop(stderr so far) says so, which is then reported as a failure with
+// what ffmpeg had said.
 func runFFmpegWatch(ctx context.Context, ffmpegPath string, args []string, durationSec, totalFrames float64, onProgress func(float64), onRate func(fps, speed float64), stop func(stderr string) bool) error {
 	cctx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()

@@ -203,7 +203,7 @@ func (q *jobs) look(ctx context.Context, key string, in checkJob, files []string
 	}
 	switch {
 	case videos == 0:
-		return skip("no video files (archives are unpacked after this check, so they are left as they are)")
+		return skip("no video files")
 	case needs == 0:
 		return skip(why[0])
 	}

@@ -52,7 +52,7 @@ After a new build, copy the two files again and reload the plugin.
 ## Limits
 
 - The stereo track setting is on by default, so most surround-only files are processed even when their video is fine.
-- Music, archives (rar) and imports of 100 or more files are left as they are.
+- Music and imports of 100 or more files are left as they are. HolyArrs unpacks RAR releases before the plugin looks at them.
 - Dolby Vision files are left alone.
 - Replacing a file keeps its name, so a name may still say x264 after the video became H.265. Refresh the title in HolyArrs if it shows old details. A replaced file that is hardlinked to a download saves no space until the download is removed.
 - HolyArrs stops waiting after 48 hours and imports the original.

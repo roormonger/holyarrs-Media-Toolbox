@@ -80,10 +80,6 @@ func TestMissingProgramsGiveClearAnswers(t *testing.T) {
 	if c := tl.Capabilities(); c.OK() || !strings.Contains(c.Error, "not found") {
 		t.Fatalf("caps: %+v", c)
 	}
-	rep := tl.TestGPU(context.Background())
-	if rep.OK || len(rep.Steps) == 0 || rep.Steps[0].OK {
-		t.Fatalf("gpu report: %+v", rep)
-	}
 	if _, err := tl.Probe(context.Background(), "x.mkv"); err == nil {
 		t.Fatal("probe of a missing tool should fail")
 	}
