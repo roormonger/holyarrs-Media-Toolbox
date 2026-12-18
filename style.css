@@ -118,7 +118,17 @@ main.broad{max-width:1900px}
 .job>img,.job>.noart{width:64px;height:96px;flex:none;object-fit:cover;border-radius:calc(var(--r-card)/2)}
 .job .what{min-width:0;flex:1}
 .job .progress progress{max-width:none}
-.job .name{margin:6px 0 2px;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.job{padding:16px}
+/* The text is as tall as the poster: the title and chip on top, the bar, then two lines with the buttons beside them. */
+.job .what{display:flex;flex-direction:column;justify-content:space-between;min-height:96px}
+.job .card-head{flex-wrap:nowrap;margin:0}
+.job .card-head strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.job .progress{margin:0}
+.job .under{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.job .lines{min-width:0;flex:1}
+.job .lines p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.job .name{margin:0 0 2px;font-size:13px;font-weight:600}
+.job .actions{flex:none;flex-wrap:nowrap;margin:0}
 .slide{display:flex;gap:20px}
 .slide>div{min-width:0;flex:1}
 figure{margin:0;width:150px;flex:none;text-align:center}

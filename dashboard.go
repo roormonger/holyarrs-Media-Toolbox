@@ -343,12 +343,10 @@ const dashTmpl = `{{define "dash"}}
 {{range .Queue}}<article class="card job{{if .Running}} running{{end}}">
 {{if .Poster}}<img src="{{.Poster}}" alt="">{{else}}<div class="noart"></div>{{end}}
 <div class="what">
-<div class="card-head"><strong>{{.Title}}</strong><span class="chip {{if .Running}}red{{else}}wait{{end}}">{{if .Running}}running{{else}}queued{{end}}</span></div>
-{{with .Sub}}<p class="note">{{.}}</p>{{end}}
+<div class="card-head"><strong title="{{.Title}}{{with .Sub}} - {{.}}{{end}}">{{.Title}}{{with .Sub}} - {{.}}{{end}}</strong><span class="chip {{if .Running}}red{{else}}wait{{end}}">{{if .Running}}running{{else}}queued{{end}}</span></div>
 {{if .Running}}<div class="progress"><progress max="100" value="{{.Percent}}"></progress><span class="note">{{.Percent}}%</span></div>{{end}}
-{{with .File}}<p class="name">{{.}}</p>{{end}}
-<p class="note">{{.Stats}}</p>
-<div class="actions"><a class="btn" href="job-{{.ID}}.html">Log</a><a class="btn destructive" href="cancel-{{.ID}}.html">Cancel</a></div>
+<div class="under"><div class="lines">{{with .File}}<p class="name" title="{{.}}">{{.}}</p>{{end}}<p class="note">{{.Stats}}</p></div>
+<div class="actions"><a class="btn" href="job-{{.ID}}.html">Log</a><a class="btn destructive" href="cancel-{{.ID}}.html">Cancel</a></div></div>
 </div>
 </article>{{else}}<div class="card empty note">Nothing is being downloaded or processed, and the queue is empty.</div>{{end}}
 </div>{{end}}
