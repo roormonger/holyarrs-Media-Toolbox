@@ -230,6 +230,15 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 	if posterName.MatchString(name) {
 		return s.poster(name)
 	}
+	if script, ok := strings.CutSuffix(name, ".js"); ok {
+		if script == "live" {
+			return s.live("")
+		}
+		if key, ok := strings.CutPrefix(script, "live-"); ok {
+			return s.live(key)
+		}
+		return http.StatusNotFound, nil
+	}
 	name, ok := strings.CutSuffix(name, ".html")
 	if !ok {
 		return http.StatusNotFound, nil

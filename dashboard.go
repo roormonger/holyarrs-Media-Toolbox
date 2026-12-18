@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +27,7 @@ type dashboard struct {
 	CanClear       bool
 	Hidden         int
 	Processing     string
+	Key            string // the filter the table is held to; empty for none
 }
 
 type pair struct{ Key, Value string }
@@ -190,7 +194,36 @@ func rowsOf(j Job) []row {
 }
 
 // dashboard draws the first tab, with the completed table held to one filter.
+// The page then keeps itself current through live, with no reload.
 func (s *site) dashboard(filter string) (int, []byte) {
+	return s.render(view{Tab: "dash", Title: "Dashboard", Dash: s.dashData(filter)})
+}
+
+// liveParts are the parts of the dashboard that change while it is open, by
+// the name the page knows them with and the template that draws each.
+var liveParts = map[string]string{"recent": "dashRecent", "tiles": "dashTiles", "queue": "dashQueue", "done": "dashDone"}
+
+// live is the script the dashboard loads every few seconds. A page here may not
+// ask for data (its policy forbids it) but may load a script from the plugin,
+// so the answer is a call with the new HTML of each part.
+func (s *site) live(filter string) (int, []byte) {
+	d := s.dashData(filter)
+	parts := map[string]string{}
+	for name, tmpl := range liveParts {
+		var b bytes.Buffer
+		if err := pageTmpl.ExecuteTemplate(&b, tmpl, d); err != nil {
+			return http.StatusInternalServerError, nil
+		}
+		parts[name] = b.String()
+	}
+	out, err := json.Marshal(map[string]any{"parts": parts, "busy": len(d.Queue) > 0})
+	if err != nil {
+		return http.StatusInternalServerError, nil
+	}
+	return http.StatusOK, append(append([]byte("window.live("), out...), ')')
+}
+
+func (s *site) dashData(filter string) *dashboard {
 	sum := s.q.stats.snapshot()
 	n := s.q.rules.atOnce(s.q.set.AtOnce)
 	d := &dashboard{AtOnce: n, Processing: "New downloads are matched to your auto jobs."}
@@ -225,7 +258,7 @@ func (s *site) dashboard(filter string) (int, []byte) {
 	for _, f := range filters {
 		l := link{Text: f.text, Href: "show-" + f.key + ".html"}
 		if f.key == filter {
-			keep, l.Href, l.Kind = f.keep, "index.html", "on"
+			keep, l.Href, l.Kind, d.Key = f.keep, "index.html", "on", f.key
 		}
 		d.Filters = append(d.Filters, l)
 	}
@@ -266,17 +299,22 @@ func (s *site) dashboard(filter string) (int, []byte) {
 		d.Hidden = len(d.Rows) - rowsShown
 		d.Rows = d.Rows[:rowsShown]
 	}
-	v := view{Tab: "dash", Title: "Dashboard", Dash: d, Refresh: 30}
-	if len(d.Queue) > 0 {
-		v.Refresh = 5
-	}
-	return s.render(v)
+	return d
 }
 
+// The dashboard is four parts that live replaces when they change. A part's
+// wrapper has no box of its own, so the layout is as if it were not there.
 const dashTmpl = `{{define "dash"}}
 <div class="dash">
-<section class="card recent"><h2>Recent transcodes</h2>
-{{range $i, $r := .Recent}}<article class="slide" data-slide{{if $i}} hidden{{end}}>
+<div class="live" data-live="recent">{{template "dashRecent" .}}</div>
+<div class="live" data-live="tiles">{{template "dashTiles" .}}</div>
+</div>
+<div class="live" data-live="queue">{{template "dashQueue" .}}</div>
+<div class="live" data-live="done">{{template "dashDone" .}}</div>
+{{template "dashScript" .}}
+{{end}}
+{{define "dashRecent"}}<section class="card recent"><h2>Recent transcodes</h2>
+{{range $i, $r := .Recent}}<article class="slide" data-slide="{{$r.Name}}"{{if $i}} hidden{{end}}>
 <figure>{{if $r.Poster}}<img src="{{$r.Poster}}" alt="">{{else}}<div class="noart"></div>{{end}}<figcaption><span class="note">Saved</span><b>{{$r.Saved}}</b></figcaption></figure>
 <div><h3 title="{{$r.Title}}">{{$r.Title}}</h3><p class="note sub">{{$r.Sub}}</p><p class="overview">{{$r.Overview}}</p>
 <div class="ba">
@@ -285,8 +323,8 @@ const dashTmpl = `{{define "dash"}}
 </div></div></article>
 {{else}}<p class="note empty">Nothing has been transcoded yet.</p>{{end}}
 {{if gt (len .Recent) 1}}<div class="pager"><button type="button" data-go="-1" aria-label="Previous">&lsaquo;</button><span id="dots">{{range .Recent}}<i></i>{{end}}</span><button type="button" data-go="1" aria-label="Next">&rsaquo;</button></div>{{end}}
-</section>
-<div class="tiles">
+</section>{{end}}
+{{define "dashTiles"}}<div class="tiles">
 <section class="card tile"><h2>Jobs at once</h2><p class="stepper">{{if .Fewer}}<a class="btn" href="atonce-{{.Fewer}}.html" aria-label="One fewer">&minus;</a>{{else}}<span class="btn"></span>{{end}}<b>{{.AtOnce}}</b>{{if .More}}<a class="btn" href="atonce-{{.More}}.html" aria-label="One more">+</a>{{else}}<span class="btn"></span>{{end}}</p></section>
 <section class="card tile"><h2>Space saved</h2><p class="saved"><b>{{.SpaceSaved}}</b><span>{{.SpaceUnit}}</span></p></section>
 {{range .Charts}}<section class="card tile chart"><h2>{{.Title}}</h2>
@@ -296,9 +334,8 @@ const dashTmpl = `{{define "dash"}}
 </svg></div>
 <dl class="key">{{range .Wedges}}<dt><i class="{{.Colour}}"></i>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}<dt class="total"><i></i>Total</dt><dd class="total">{{.Total}}</dd></dl>
 </section>
-{{end}}</div>
-</div>
-
+{{end}}</div>{{end}}
+{{define "dashQueue"}}
 <h2>Jobs</h2>
 <p class="note">{{.Processing}}</p>
 <p class="note">{{.InUse}} of {{.AtOnce}} slots in use · {{.Waiting}} waiting.</p>
@@ -314,8 +351,8 @@ const dashTmpl = `{{define "dash"}}
 <div class="actions"><a class="btn" href="job-{{.ID}}.html">Log</a><a class="btn destructive" href="cancel-{{.ID}}.html">Cancel</a></div>
 </div>
 </article>{{else}}<div class="card empty note">Nothing is being downloaded or processed, and the queue is empty.</div>{{end}}
-</div>
-
+</div>{{end}}
+{{define "dashDone"}}
 <div class="head"><h2>Completed jobs</h2>{{if .CanClear}}<a class="btn" href="clear.html">Clear completed</a>{{end}}</div>
 <div class="filters">{{range .Filters}}<a class="pill {{.Kind}}" href="{{.Href}}">{{.Text}}</a>{{end}}</div>
 <div class="card table"><table>
@@ -329,27 +366,91 @@ const dashTmpl = `{{define "dash"}}
 <td class="acts"><a class="btn" href="job-{{.ID}}.html">Log</a>{{if .Removable}}<a class="btn" href="drop-{{.ID}}.html">Remove</a>{{end}}</td>
 </tr>{{else}}<tr><td colspan="8" class="note">Nothing here.</td></tr>{{end}}</tbody>
 </table></div>
-{{if .Hidden}}<p class="note">{{.Hidden}} older lines are not shown.</p>{{end}}
-<script>
-// The page reloads itself, so the card on show is kept in the address.
-const slides = [...document.querySelectorAll('[data-slide]')], dots = [...document.querySelectorAll('#dots i')]
-let at = Math.min(Number(location.hash.slice(1).split('.')[0]) || 0, Math.max(slides.length - 1, 0))
+{{if .Hidden}}<p class="note">{{.Hidden}} older lines are not shown.</p>{{end}}{{end}}
+{{define "dashScript"}}<script>
+let at = 0, slides = [], dots = []
 const show = () => {
+	at = Math.min(at, Math.max(slides.length - 1, 0))
 	slides.forEach((s, i) => { s.hidden = i !== at })
 	dots.forEach((d, i) => d.classList.toggle('on', i === at))
 }
 const shut = (keep) => { for (const d of document.querySelectorAll('details[open]')) if (!d.contains(keep)) d.open = false }
 addEventListener('click', (e) => shut(e.target))
 addEventListener('keydown', (e) => { if (e.key === 'Escape') shut() })
-for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => {
-	shut()
-	at = (at + Number(b.dataset.go) + slides.length) % slides.length
-	window.slideAt = at
-	location.replace('#' + at + '.' + Math.round(scrollY))
+// The recent card holds the buttons and the card on show; it is wired again whenever it is replaced.
+// A new transcode comes in at the front, so the card being read is found again by its name.
+const wire = (keep) => {
+	slides = [...document.querySelectorAll('[data-slide]')]
+	dots = [...document.querySelectorAll('#dots i')]
+	const same = slides.findIndex((s) => s.dataset.slide === keep)
+	if (same >= 0) at = same
+	for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => {
+		shut()
+		at = (at + Number(b.dataset.go) + slides.length) % slides.length
+		moved = Date.now()
+		show()
+	}
 	show()
 }
-window.slideAt = at
-show()
-</script>
-{{end}}
+
+// The cards turn by themselves, and stop while the pointer is anywhere over the recent card,
+// while something in it has the keyboard, while a list is open, or when the tab is out of sight.
+// After any stop a full turn is waited out first, so a card is never taken away at once.
+let over = false, moved = Date.now()
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+const hover = (on) => { if (over && !on) moved = Date.now(); over = on }
+addEventListener('pointerover', (e) => hover(!!e.target.closest?.('.recent')))
+document.addEventListener('mouseleave', () => hover(false))
+const held = () => over || document.hidden || !!document.querySelector('.recent:focus-within, details[open]')
+setInterval(() => {
+	if (held()) { moved = Date.now(); return }
+	if (still.matches || slides.length < 2 || Date.now() - moved < 6000) return
+	moved = Date.now()
+	at = (at + 1) % slides.length
+	show()
+}, 500)
+
+// The page may not ask for data, but it may load a script from the plugin: each turn adds one,
+// and that script calls live() with the new HTML of the parts. A part is only replaced when it
+// changed, so a card being read, a scroll place and the fonts stay as they are.
+const key = {{.Key}}
+const parts = [...document.querySelectorAll('[data-live]')]
+const seen = {}
+for (const p of parts) seen[p.dataset.live] = p.innerHTML
+const text = document.createElement('template')
+const normal = (html) => { text.innerHTML = html; return text.innerHTML }
+let busy = {{if .Queue}}true{{else}}false{{end}}, failed = 0, timer
+window.live = (d) => {
+	failed = 0
+	busy = d.busy
+	for (const p of parts) {
+		const html = normal(d.parts[p.dataset.live] ?? '')
+		if (html === seen[p.dataset.live]) continue
+		seen[p.dataset.live] = html
+		const keep = slides[at]?.dataset.slide
+		p.innerHTML = html
+		if (p.dataset.live === 'recent') wire(keep)
+	}
+}
+const wait = () => { timer = setTimeout(poll, busy ? 2000 : 10000) }
+const poll = () => {
+	clearTimeout(timer)
+	if (document.hidden) return // coming back to the tab asks again
+	// An open list holds the update off, so it is not shut while being read.
+	if (document.querySelector('details[open]')) { timer = setTimeout(poll, 1000); return }
+	const s = document.createElement('script')
+	s.src = key ? 'live-' + key + '.js' : 'live.js'
+	s.onload = () => { s.remove(); wait() }
+	// If the script cannot be had, the page goes back to loading itself again, as it did before.
+	s.onerror = () => {
+		s.remove()
+		if (++failed < 3) { timer = setTimeout(poll, 2000); return }
+		setTimeout(() => location.reload(), busy ? 5000 : 30000)
+	}
+	document.head.append(s)
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll() })
+wire()
+wait()
+</script>{{end}}
 {{define "audio"}}<dd class="tracks">{{if gt (len .) 2}}<span>{{index . 0}}</span><details><summary>All {{len .}} tracks</summary><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></details>{{else}}{{range .}}<span>{{.}}</span>{{end}}{{end}}</dd>{{end}}`

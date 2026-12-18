@@ -533,3 +533,64 @@ func TestUnaskedReplacementIsRemoved(t *testing.T) {
 		t.Fatal("left behind")
 	}
 }
+
+func TestDashboardUpdatesItself(t *testing.T) {
+	r := newRig(t, nil)
+	r.q.add(&Job{Title: "Running.mkv", State: stateRunning, Progress: 0.4})
+	page := func(name string) string {
+		t.Helper()
+		code, body := r.s.file(context.Background(), name)
+		if code != 200 {
+			t.Fatalf("%s: %d", name, code)
+		}
+		return string(body)
+	}
+
+	// The page loads a script for new numbers instead of reloading itself.
+	html := page("index.html")
+	if strings.Contains(html, "http-equiv=\"refresh\"") || !strings.Contains(html, `data-live="queue"`) || !strings.Contains(html, "'live.js'") {
+		t.Fatal("the dashboard should update through live.js")
+	}
+	if !strings.Contains(html, "prefers-reduced-motion") || !strings.Contains(html, ".recent:focus-within") {
+		t.Fatal("the recent cards should turn by themselves and stop while they are being used")
+	}
+	if !strings.Contains(page("show-movie.html"), "'live-' + key + '.js'") || !strings.Contains(page("show-movie.html"), `const key = "movie"`) {
+		t.Fatal("a filtered table should ask for its own script")
+	}
+
+	// The script is a call with the new HTML of each part.
+	var got struct {
+		Busy  bool              `json:"busy"`
+		Parts map[string]string `json:"parts"`
+	}
+	script := page("live.js")
+	call, ok := strings.CutPrefix(script, "window.live(")
+	if !ok || json.Unmarshal([]byte(strings.TrimSuffix(call, ")")), &got) != nil {
+		t.Fatalf("not a call to live: %.80s", script)
+	}
+	if !got.Busy || len(got.Parts) != len(liveParts) {
+		t.Fatalf("busy %v, %d parts", got.Busy, len(got.Parts))
+	}
+	if !strings.Contains(got.Parts["queue"], "Running.mkv") || !strings.Contains(got.Parts["queue"], `value="40"`) {
+		t.Fatalf("the queue part lacks the running job: %s", got.Parts["queue"])
+	}
+
+	// Progress shows in the next call, and the finished job moves to the table.
+	r.q.mu.Lock()
+	r.q.list[0].Progress = 0.9
+	r.q.mu.Unlock()
+	if !strings.Contains(page("live.js"), `value=\"90\"`) {
+		t.Error("new progress should be in the next script")
+	}
+	r.q.mu.Lock()
+	r.q.list[0].State, r.q.list[0].Finished = stateDone, time.Now()
+	r.q.mu.Unlock()
+	script = page("live-movie.js")
+	call, _ = strings.CutPrefix(script, "window.live(")
+	if err := json.Unmarshal([]byte(strings.TrimSuffix(call, ")")), &got); err != nil || got.Busy || strings.Contains(got.Parts["queue"], "Running.mkv") {
+		t.Fatalf("a finished job should leave the queue: %v busy=%v", err, got.Busy)
+	}
+	if code, _ := r.s.file(context.Background(), "other.js"); code != 404 {
+		t.Error("only the live scripts exist")
+	}
+}

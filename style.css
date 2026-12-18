@@ -112,6 +112,7 @@ main.broad{max-width:1900px}
 .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
 .empty{text-align:center;padding:28px 20px}
 .dash{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:stretch}
+.live{display:contents}
 .job{display:flex;gap:16px}
 .job.running{background:var(--accent-soft);border-color:var(--accent)}
 .job>img,.job>.noart{width:64px;height:96px;flex:none;object-fit:cover;border-radius:calc(var(--r-card)/2)}
