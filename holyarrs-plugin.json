@@ -1,7 +1,7 @@
 {
   "id": "transcode",
   "name": "Media Transcoder",
-  "version": "0.9.10",
+  "version": "0.9.11",
   "author": "roormonger",
   "description": "Re-encodes video and tidies audio and subtitle tracks, on import or by hand.",
   "icon_file": "icon.png",
@@ -16,6 +16,7 @@
   "developers": ["roormonger"],
   "repo": "https://github.com/roormonger/holyarrs-Media-Transcoder",
   "support_url": "https://github.com/roormonger/holyarrs-Media-Transcoder/issues",
+  "support_email": "chief@regularsizechief.com",
   "licence": "AGPL-3.0",
   "min_app_version": "1.4.2",
   "access": {
