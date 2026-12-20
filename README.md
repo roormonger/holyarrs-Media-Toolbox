@@ -6,7 +6,67 @@ Re-encodes video and tidies audio and subtitle tracks, for new downloads before 
 
 - HolyArrs 1.4.2 or newer. No system libraries are needed in the image: the plugin carries glibc.
 - A 64-bit Intel/AMD or ARM computer. There is no ffmpeg build for 32-bit ARM.
-- For NVIDIA encoders: the NVIDIA runtime, `HOLYARRS_PLUGIN_GPU=true`, and HolyArrs running as a normal user (`PUID` and `PGID`), not root. In rootless Docker, where the install guide uses `0`, HolyArrs still counts that as root and withholds the card.
+- For NVIDIA encoders: an NVIDIA card and driver, and the settings in [Use an NVIDIA card](#use-an-nvidia-card).
+
+## Use an NVIDIA card
+
+HolyArrs keeps the graphics card from plugins unless you turn it on. You need both of these:
+
+- `HOLYARRS_PLUGIN_GPU=true` set for HolyArrs.
+- HolyArrs running as a normal user, not root. In rootless Docker, where the install guide uses `PUID=0`, HolyArrs still counts that as root and withholds the card.
+
+You also approve the graphics card when you approve the plugin. How you set the variable depends on how you run HolyArrs.
+
+### Docker
+
+The host needs the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). Add this to the HolyArrs service in your compose file, keeping what is already there:
+
+```yaml
+services:
+  holyarrs:
+    runtime: nvidia
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+      - HOLYARRS_PLUGIN_GPU=true
+```
+
+Use the `PUID` and `PGID` that own your media folders. Then recreate the container; a plain restart does not pick up new variables:
+
+    docker compose up -d
+
+With `docker run`, add `--runtime=nvidia` and one `-e` for each variable.
+
+### Linux without Docker
+
+Only `HOLYARRS_PLUGIN_GPU` is needed. The two `NVIDIA_` variables are read by the container toolkit, so they do nothing here. The NVIDIA driver must be installed from your distribution's packages or in the usual system library folders.
+
+HolyArrs does not read a `.env` file by itself. It reads the variables of the program that starts it.
+
+**As a systemd service** (the Proxmox script makes one called `holyarrs`):
+
+1. Make the file `/etc/holyarrs.env` with this line:
+
+       HOLYARRS_PLUGIN_GPU=true
+
+2. Run `sudo systemctl edit holyarrs`, add these lines and save:
+
+       [Service]
+       EnvironmentFile=/etc/holyarrs.env
+
+3. Run `sudo systemctl restart holyarrs`.
+
+This adds a drop-in file, so updating HolyArrs does not remove it. The service must run as a user other than root. The Proxmox script's service already does. In a Proxmox or other LXC container, the card must also be passed into the container.
+
+**Started by hand**, put the variable in front of the command, with your own config path:
+
+    HOLYARRS_PLUGIN_GPU=true ./holyarrs -config /srv/holyarrs/config
+
+### If the card is not used
+
+Restart HolyArrs and look in its log. When it starts a plugin without the card, it says why: the variable is off, or HolyArrs runs as root.
 
 ## Build
 
