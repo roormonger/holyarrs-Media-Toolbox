@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,7 +128,7 @@ func TestManualJobSkipsWhatItHasDone(t *testing.T) {
 	movies := r.folders["folder 1"]
 	sample(t, filepath.Join(movies, "Film", "Film.x264.mkv"), "libx264")
 	for _, replace := range []bool{false, true} {
-		x := Rule{Name: "Movies", Type: ruleManual, Enabled: true, Profile: 1, Source: movies, Replace: replace}
+		x := Rule{Name: "Movies", Type: ruleManual, Enabled: true, Profile: 1, Sources: []string{movies}, Replace: replace}
 		if !replace {
 			x.Dest = r.folders["folder 2"]
 		}
@@ -234,7 +236,7 @@ func TestJobFormChoosesAFolder(t *testing.T) {
 	if !strings.Contains(get(fmt.Sprintf("srcdir-1-%d.html", r.s.id(root))), films) {
 		t.Fatal("the folder inside is not listed")
 	}
-	if back := get(fmt.Sprintf("srcuse-1-%d.html", r.s.id(filepath.Join(root, "Films")))); !strings.Contains(back, `value="Night films"`) || !strings.Contains(back, filepath.Join(root, "Films")) {
+	if back := get(fmt.Sprintf("srcuse-1-%d.html", r.s.id(filepath.Join(root, "Films")))); !strings.Contains(back, `value="Night films"`) || !strings.Contains(back, html.EscapeString(sources(filepath.Join(root, "Films")))) {
 		t.Fatal("the chosen folder or the typed name was lost")
 	}
 	if page := get(fmt.Sprintf("srcdir-1-%d.html", r.s.id(os.TempDir()))); strings.Contains(page, "Use this folder") {
@@ -260,11 +262,11 @@ func TestJobFormChoosesAFolder(t *testing.T) {
 		r.s.roots[i].Write = true
 	}
 	// An auto job that looks in a folder is saved, kept apart from new downloads, and needs an hour.
-	form["source"], form["sure"] = filepath.Join(root, "Films"), "true"
+	form["sources"], form["sure"] = sources(filepath.Join(root, "Films"), root), "true"
 	get(packRule(t, form))
 	saved := r.q.rules.all()
 	last := saved[len(saved)-1]
-	if last.Name != "Night films" || last.watch() != watchFolder || last.Source != filepath.Join(root, "Films") || last.Grid != nil {
+	if last.Name != "Night films" || last.watch() != watchFolder || !slices.Equal(last.Sources, []string{filepath.Join(root, "Films"), root}) || last.Grid != nil {
 		t.Fatalf("%+v", saved)
 	}
 	r.q.rules.change(saved[0].ID, func(x *Rule) { x.Enabled = false })
@@ -315,7 +317,7 @@ func TestJobsAreMadeOnThePage(t *testing.T) {
 	}
 	get(packRule(t, map[string]string{"id": "0", "name": "Kids films", "type": "auto", "enabled": "true", "profile": "1", "media": "movie", "folders": "2", "from": "01:00"}))
 	list := get("jobs.html")
-	if !strings.Contains(list, "Kids films") || !strings.Contains(list, "New movies in Kids.") {
+	if !strings.Contains(list, "Kids films") || !strings.Contains(list, "New movies in any Library folder.") {
 		t.Fatalf("not listed: %s", list)
 	}
 	// Each kind has its own form: a manual job has no downloads to choose.
@@ -328,7 +330,7 @@ func TestJobsAreMadeOnThePage(t *testing.T) {
 			t.Fatalf("the manual form has %s", not)
 		}
 	}
-	manual := map[string]string{"id": "0", "name": "Old films", "type": "manual", "profile": "1", "source": r.folders["folder 1"], "output": "replace"}
+	manual := map[string]string{"id": "0", "name": "Old films", "type": "manual", "profile": "1", "sources": sources(r.folders["folder 1"]), "output": "replace"}
 	if page := get(packRule(t, manual)); !strings.Contains(page, "tick the box") {
 		t.Fatal("replacing needed no confirmation")
 	}
@@ -416,5 +418,40 @@ func TestShortNoteAndCardName(t *testing.T) {
 	film := queueItemOf(Job{State: stateQueued, Title: "Film", Files: []string{"Film.mkv"}, Info: &info{Year: 2017}}, time.Now())
 	if film.Sub != "2017" || film.Stats != "waiting" {
 		t.Fatalf("%+v", film)
+	}
+}
+
+func sources(paths ...string) string {
+	raw, _ := json.Marshal(paths)
+	return string(raw)
+}
+
+// A job for whole media types keeps the type, so later Library folders count,
+// and any other choice keeps the folders alone.
+func TestMediaTypesAndLibraryFoldersAgree(t *testing.T) {
+	folders := []libraryFolder{{ID: 1, Kind: "movie"}, {ID: 2, Kind: "show"}, {ID: 3, Kind: "show"}}
+	for _, c := range []struct {
+		media       []string
+		ticked      []int64
+		keepMedia   []string
+		keepFolders []int64
+	}{
+		{[]string{"show"}, []int64{3, 2}, []string{"show"}, nil},
+		{[]string{"show"}, []int64{1, 2, 3}, nil, []int64{1, 2, 3}},
+		{nil, []int64{2}, nil, []int64{2}},
+		{[]string{"movie"}, nil, []string{"movie"}, nil},
+	} {
+		x := Rule{Media: c.media, Folders: c.ticked}
+		narrow(&x, folders)
+		if !slices.Equal(x.Media, c.keepMedia) || !slices.Equal(x.Folders, c.keepFolders) {
+			t.Errorf("%v %v became %v %v", c.media, c.ticked, x.Media, x.Folders)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "rules.json")
+	if err := os.WriteFile(file, []byte(`{"rules":[{"id":1,"source":"/old"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if x := openRules(file).all()[0]; x.Source != "" || !slices.Equal(x.Sources, []string{"/old"}) {
+		t.Fatalf("%+v", x)
 	}
 }

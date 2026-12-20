@@ -21,6 +21,7 @@ type card struct {
 type option struct {
 	Value, Label string
 	On           bool
+	Kind         string // a Library folder's media type
 }
 
 // form is the profile editor's fields. Which video choices show depends on the

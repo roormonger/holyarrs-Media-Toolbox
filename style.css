@@ -187,7 +187,16 @@ td{padding:10px 8px;border-top:1px solid var(--line);vertical-align:middle}
 .file img{width:30px;aspect-ratio:2/3;object-fit:cover;border-radius:4px;flex:none}
 .acts{white-space:nowrap}
 .acts .btn{min-height:30px;padding:0 10px;margin-inline-start:4px;font-size:13px}
-.group{display:grid;gap:8px;justify-items:start;font-size:13px}
+.group{display:grid;gap:8px;justify-items:start;align-content:start;font-size:13px}
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:16px 24px;align-items:start}
+.col{display:grid;gap:16px;align-content:start;min-width:0}
+.col>.note{margin:0}
+.col>label{max-width:302px}
+.picked{justify-items:stretch;min-width:0}
+.picked ul{max-height:360px;overflow-y:auto;margin:0;padding:0;list-style:none}
+.picked li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.picked li span{min-width:0;overflow-wrap:anywhere}
+.picked li button{flex:none}
 input[type=time]{width:100%;min-height:var(--tap);padding:0 12px;border:1px solid var(--line);border-radius:var(--r-btn);background:var(--surface-2);color:var(--text);font:400 15px var(--font)}
 @media(max-width:620px){.tiles{grid-template-columns:minmax(0,1fr);grid-template-rows:none}}
 @media(max-width:1300px){.dash{grid-template-columns:minmax(0,1fr)}}

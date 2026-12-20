@@ -86,15 +86,13 @@ func (s *site) summaryOf(r Rule, folders []libraryFolder) string {
 		return out
 	}
 	var from []string
-	if r.Source != "" {
-		from = append(from, r.Source)
-	}
+	from = append(from, r.Sources...)
 	if len(r.Libs) > 0 {
 		from = append(from, libraryNames(r.Libs, folders))
 	}
 	source := "No folder chosen"
 	if len(from) > 0 {
-		source = strings.Join(from, " and ")
+		source = strings.Join(from, ", ")
 	}
 	out := "replaces the originals"
 	if !r.Replace {
@@ -167,9 +165,6 @@ func (s *site) ruleForm(ctx context.Context, r Rule) *editor {
 	if len(e.Grid) != 7 {
 		e.Grid = slices.Repeat([]string{strings.Repeat("1", 24)}, 7)
 	}
-	for _, m := range []string{"movie", "show"} {
-		e.Media = append(e.Media, option{Value: m, Label: map[string]string{"movie": "Movies", "show": "Shows"}[m], On: slices.Contains(r.Media, m)})
-	}
 	folders, err := s.libraryFolders(ctx)
 	if err != nil {
 		e.NoList = "The Library folders could not be read. Approve the plugin's new permissions on the Plugins page. (" + err.Error() + ")"
@@ -183,8 +178,18 @@ func (s *site) ruleForm(ctx context.Context, r Rule) *editor {
 	}
 	for _, f := range folders {
 		label := f.name() + " (" + f.Path + ")"
-		e.Folders = append(e.Folders, option{Value: fmt.Sprint(f.ID), Label: label, On: slices.Contains(r.Folders, f.ID)})
+		// A job for a whole media type has all of its Library folders ticked.
+		on := slices.Contains(r.Folders, f.ID) || len(r.Folders) == 0 && slices.Contains(r.Media, f.Kind)
+		e.Folders = append(e.Folders, option{Value: fmt.Sprint(f.ID), Label: label, Kind: f.Kind, On: on})
 		e.Libs = append(e.Libs, option{Value: fmt.Sprint(f.ID), Label: label, On: slices.Contains(r.Libs, f.ID)})
+	}
+	for _, m := range []string{"movie", "show"} {
+		on := slices.Contains(r.Media, m)
+		// With Library folders ticked, a type is on when all of its own are.
+		if len(r.Folders) > 0 && slices.ContainsFunc(folders, func(f libraryFolder) bool { return f.Kind == m }) {
+			on = !slices.ContainsFunc(folders, func(f libraryFolder) bool { return f.Kind == m && !slices.Contains(r.Folders, f.ID) })
+		}
+		e.Media = append(e.Media, option{Value: m, Label: map[string]string{"movie": "Movies", "show": "Shows"}[m], On: on})
 	}
 	all, def := s.q.profiles.all()
 	chosen := r.Profile
@@ -267,12 +272,54 @@ func unpackValues(packed string) (map[string]string, bool) {
 	return v, err == nil && json.Unmarshal(raw, &v) == nil
 }
 
+// narrow keeps the one of the two filters that says what was ticked, as a
+// download has to pass both. Ticking a media type ticks its Library folders, so
+// when those are all that is ticked the type alone is kept, and a Library folder
+// added later counts too. Otherwise the folders say it all.
+func narrow(r *Rule, folders []libraryFolder) {
+	if len(r.Folders) == 0 {
+		return
+	}
+	var whole []int64
+	for _, f := range folders {
+		if slices.Contains(r.Media, f.Kind) {
+			whole = append(whole, f.ID)
+		}
+	}
+	chosen := slices.Clone(r.Folders)
+	slices.Sort(whole)
+	slices.Sort(chosen)
+	if slices.Equal(whole, chosen) {
+		r.Folders = nil
+	} else {
+		r.Media = nil
+	}
+}
+
+// sourceList reads the chosen folders the job form holds, each once.
+func sourceList(text string) []string {
+	var in, out []string
+	_ = json.Unmarshal([]byte(text), &in)
+	for _, p := range in {
+		if p = strings.TrimSpace(p); p != "" && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// SourceList is the chosen folders as the form holds them.
+func (e *editor) SourceList() string {
+	raw, _ := json.Marshal(append([]string{}, e.R.Sources...))
+	return string(raw)
+}
+
 // ruleFrom is the job the form's values describe, as typed and unchecked.
 func ruleFrom(v map[string]string) Rule {
 	id, _ := strconv.Atoi(v["id"])
 	profile, _ := strconv.Atoi(v["profile"])
 	r := Rule{ID: id, Name: strings.TrimSpace(v["name"]), Type: v["type"], Enabled: v["enabled"] == "true", Profile: profile,
-		Watch: v["watch"], Source: strings.TrimSpace(v["source"]), Replace: v["output"] == "replace"}
+		Watch: v["watch"], Sources: sourceList(v["sources"]), Replace: v["output"] == "replace"}
 	if !r.Replace {
 		r.Dest = strings.TrimSpace(v["dest"])
 	}
@@ -321,6 +368,10 @@ func (s *site) storeRule(ctx context.Context, packed string) (int, []byte) {
 			// New downloads are taken as they arrive, so the hours do not apply.
 			r = Rule{ID: r.ID, Name: r.Name, Type: r.Type, Enabled: r.Enabled, Profile: r.Profile, Watch: watchDownloads,
 				Media: r.Media, Folders: r.Folders}
+			// Without the list, what was ticked is kept as it is.
+			if folders, err := s.libraryFolders(ctx); err == nil {
+				narrow(&r, folders)
+			}
 		}
 	default:
 		bad = append(bad, "choose a type")
@@ -338,12 +389,12 @@ func (s *site) checkFolderJob(ctx context.Context, r *Rule, sure bool, on int) [
 	r.Media, r.Folders = nil, nil
 	var bad []string
 	var sources []string
-	if r.Source != "" {
-		if _, err := os.Stat(r.Source); !s.granted(r.Source) || err != nil {
-			bad = append(bad, "the source must be a folder inside a folder the plugin was given")
+	for i, src := range r.Sources {
+		if _, err := os.Stat(src); !s.granted(src) || err != nil {
+			bad = append(bad, src+" is not a folder inside a folder the plugin was given")
 		} else {
-			r.Source = filepath.Clean(r.Source)
-			sources = append(sources, r.Source)
+			r.Sources[i] = filepath.Clean(src)
+			sources = append(sources, r.Sources[i])
 		}
 	}
 	if len(r.Libs) > 0 {
@@ -366,7 +417,7 @@ func (s *site) checkFolderJob(ctx context.Context, r *Rule, sure bool, on int) [
 			}
 		}
 	}
-	if r.Source == "" && len(r.Libs) == 0 {
+	if len(r.Sources) == 0 && len(r.Libs) == 0 {
 		bad = append(bad, "choose a folder or a Library folder to work on")
 	}
 	if on == 0 {
@@ -409,14 +460,18 @@ const ruleTmpl = `{{define "rule"}}{{$manual := eq .R.Type "manual"}}<form id="r
 {{if not $manual}}<label class="check"><input type="checkbox" name="enabled"{{if .R.Enabled}} checked{{end}}> On</label>
 {{end}}</fieldset>
 <fieldset><legend>Source</legend>
+<div class="all split"><div class="col">
 {{if $manual}}<input type="hidden" name="watch" value="folder">{{else}}<label>From<select name="watch">{{template "options" .Watches}}</select></label>
-<p class="all note" data-watch="downloads">Tick nothing to match everything.</p>
-<div class="all group" data-watch="downloads"><b>Media type</b>{{range .Media}}<label class="check"><input type="checkbox" data-list="media" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>
-<div class="all group" data-watch="downloads"><b>Library folder</b>{{if .NoList}}<p class="error">{{.NoList}}</p>{{end}}{{range .Folders}}<label class="check"><input type="checkbox" data-list="folders" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>{{end}}
-<div class="all group" data-watch="folder"><b>Folder</b><input type="hidden" name="source" value="{{.R.Source}}"><span id="sourcename" class="note"></span>
-<span class="actions"><button type="button" id="choose">Choose folder</button><button type="button" id="unchoose">Clear</button></span>
+<p class="note" data-watch="downloads">Tick nothing to match everything.</p>
+<div class="group" data-watch="downloads"><b>Media type</b>{{range .Media}}<label class="check"><input type="checkbox" data-list="media" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>
+<div class="group" data-watch="downloads"><b>Library folder</b>{{if .NoList}}<p class="error">{{.NoList}}</p>{{end}}{{range .Folders}}<label class="check"><input type="checkbox" data-list="folders" data-kind="{{.Kind}}" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>{{end}}
+<div class="group" data-watch="folder"><b>Folder</b><input type="hidden" name="sources" value="{{.SourceList}}">
+<button type="button" id="choose">Add folder</button>
 <span class="note">Files already done are left alone on the next run.</span></div>
-<div class="all group" data-watch="folder"><b>Library folder</b>{{if .NoList}}<p class="error">{{.NoList}}</p>{{end}}{{range .Libs}}<label class="check"><input type="checkbox" data-list="libs" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>
+<div class="group" data-watch="folder"><b>Library folder</b>{{if .NoList}}<p class="error">{{.NoList}}</p>{{end}}{{range .Libs}}<label class="check"><input type="checkbox" data-list="libs" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>
+</div>
+<div class="group picked" data-watch="folder"><b>Chosen folders</b><span class="note" id="none">No folder chosen</span><ul id="picked"></ul></div>
+</div>
 </fieldset>
 <fieldset data-watch="folder"><legend>Output</legend>
 <label>Output<select name="output">{{template "options" .Outputs}}</select></label>
@@ -439,9 +494,36 @@ const show = () => {
 	document.getElementById('when').disabled = f.watch.value !== 'folder'
 	document.getElementById('dest').hidden = f.output.value === 'replace'
 	document.getElementById('sure').hidden = f.output.value !== 'replace'
-	for (const n of ['source', 'dest']) document.getElementById(n + 'name').textContent = f[n].value || 'No folder chosen'
+	document.getElementById('destname').textContent = f.dest.value || 'No folder chosen'
 }
 f.watch.onchange = f.output.onchange = show
+
+// The folders a folder job works on, each with a button to take it out.
+const libs = [...form.querySelectorAll('[data-list=libs]')]
+const showPicked = () => {
+	const items = JSON.parse(f.sources.value).map((path) => [path, () => {
+		f.sources.value = JSON.stringify(JSON.parse(f.sources.value).filter((p) => p !== path))
+	}]).concat(libs.filter((b) => b.checked).map((b) => [b.parentElement.textContent.trim(), () => { b.checked = false }]))
+	document.getElementById('picked').replaceChildren(...items.map(([text, drop]) => {
+		const item = document.createElement('li'), name = document.createElement('span'), button = document.createElement('button')
+		name.textContent = text
+		Object.assign(button, { type: 'button', textContent: 'Remove', onclick: () => { drop(); showPicked() } })
+		button.setAttribute('aria-label', 'Remove ' + text)
+		item.append(name, button)
+		return item
+	}))
+	document.getElementById('none').hidden = items.length > 0
+}
+for (const b of libs) b.onchange = showPicked
+showPicked()
+
+// A media type ticks its Library folders, and is ticked when all of them are.
+const folderBoxes = [...form.querySelectorAll('[data-list=folders]')]
+for (const type of form.querySelectorAll('[data-list=media]')) {
+	const own = folderBoxes.filter((b) => b.dataset.kind === type.value)
+	type.onchange = () => { for (const b of own) b.checked = type.checked }
+	for (const b of own) b.onchange = () => { type.checked = own.every((x) => x.checked) }
+}
 
 // The hours: a box for each hour of each weekday, and a box to tick a whole
 // day, a whole hour of the week, or everything.
@@ -514,7 +596,6 @@ const pack = () => {
 document.getElementById('save').onclick = () => { location.href = 'rule.' + pack() + '.html' }
 // Choosing a folder is a page of its own, so what is typed so far goes with it.
 document.getElementById('choose').onclick = () => { location.href = 'srcpick.' + pack() + '.html' }
-document.getElementById('unchoose').onclick = () => { f.source.value = ''; show() }
 document.getElementById('choosedest').onclick = () => { location.href = 'destpick.' + pack() + '.html' }
 document.getElementById('cleardest').onclick = () => { f.dest.value = ''; show() }
 </script>{{end}}`

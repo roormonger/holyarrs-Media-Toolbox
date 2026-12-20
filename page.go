@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"maps"
@@ -250,7 +251,7 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		return s.storeRule(ctx, values)
 	}
 	// The job form's folders: the one it works on, or the one it saves to.
-	for prefix, field := range map[string]string{"srcpick.": "source", "destpick.": "dest"} {
+	for prefix, field := range map[string]string{"srcpick.": "sources", "destpick.": "dest"} {
 		if values, ok := strings.CutPrefix(name, prefix); ok {
 			v, ok := unpackValues(values)
 			if !ok {
@@ -364,7 +365,12 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 			}
 		}
 		if parts[0] == "srcuse" && dir != "" {
-			v[v["pick"]] = dir
+			if saving {
+				v["dest"] = dir
+			} else {
+				raw, _ := json.Marshal(append(sourceList(v["sources"]), dir))
+				v["sources"] = string(raw)
+			}
 			s.mu.Lock()
 			s.drafts[n] = v
 			s.mu.Unlock()

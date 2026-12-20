@@ -37,9 +37,11 @@ type Rule struct {
 	Media   []string `json:"media,omitempty"`
 	Folders []int64  `json:"folders,omitempty"`
 
-	// A folder: Source is one the owner chose, Libs are Library folders whose
-	// folders are worked on too.
+	// A folder job: Sources are the folders the owner chose, Libs are Library
+	// folders whose folders are worked on too. Source is how jobs saved before
+	// there could be several hold theirs.
 	Source   string    `json:"source,omitempty"`
+	Sources  []string  `json:"sources,omitempty"`
 	Libs     []int64   `json:"libs,omitempty"`
 	Replace  bool      `json:"replace,omitempty"`
 	Dest     string    `json:"dest,omitempty"`
@@ -96,6 +98,11 @@ func openRules(file string) *rules {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("could not read the saved jobs: %v", err)
 	}
+	for i, x := range r.data.Rules {
+		if x.Source != "" {
+			r.data.Rules[i].Sources, r.data.Rules[i].Source = []string{x.Source}, ""
+		}
+	}
 	return r
 }
 
@@ -140,8 +147,9 @@ func (r *rules) put(x Rule) int {
 	for i, old := range r.data.Rules {
 		if old.ID == x.ID {
 			x.LastRun, x.Done = old.LastRun, old.Done
-			// A changed source or output is new work.
-			if old.Source != x.Source || old.Dest != x.Dest || old.Profile != x.Profile || old.Replace != x.Replace {
+			// A changed output is new work. What was done is kept by path, so
+			// adding or removing a folder does not redo the others.
+			if old.Dest != x.Dest || old.Profile != x.Profile || old.Replace != x.Replace {
 				x.Done = nil
 			}
 			r.data.Rules[i] = x
@@ -389,13 +397,10 @@ func signature(path string) string {
 	return fmt.Sprintf("%d/%d", st.Size(), st.ModTime().Unix())
 }
 
-// sources are the folders and files a job works on: the one chosen, and the
+// sources are the folders and files a job works on: those chosen, and the
 // folders of the Library folders it names.
 func (q *jobs) sources(x Rule) []string {
-	var out []string
-	if x.Source != "" {
-		out = append(out, x.Source)
-	}
+	out := slices.Clone(x.Sources)
 	if len(x.Libs) > 0 && q.hub != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
