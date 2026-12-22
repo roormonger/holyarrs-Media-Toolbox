@@ -305,7 +305,7 @@ func Process(ctx context.Context, tools *ffmpeg.Tools, req Request) (Result, err
 		req.log(store.LevelError, "verify", "the result failed its checks: %v", err)
 		return fail(err)
 	}
-	if res.SrcSize > 0 {
+	if res.SrcSize > 0 && !cleanupOnly(req.Profile) {
 		if st, err := os.Stat(dst); err == nil && float64(st.Size()) >= float64(res.SrcSize)*0.98 {
 			req.log(store.LevelWarn, "verify", "the result is not smaller than the source (%s against %s); the profile keeps it", humanBytes(st.Size()), humanBytes(res.SrcSize))
 		}

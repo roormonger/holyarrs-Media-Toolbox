@@ -173,7 +173,11 @@ func planAudio(kept []ffmpeg.Stream, p config.Profile, notes *[]string) []AudioO
 	copied := map[int]bool{}
 	mp4 := p.Video.Container == "mp4"
 
-	for _, group := range languageGroups(kept, p.Languages.Keep) {
+	groups := languageGroups(kept, p.Audio.Languages.Keep)
+	if p.Audio.Copy {
+		groups = nil // nothing is converted or added
+	}
+	for _, group := range groups {
 		for _, t := range p.Audio.Tracks {
 			want := config.Channels(t.Layout)
 			src, exact, ok := pickSource(group, want)
@@ -206,7 +210,7 @@ func planAudio(kept []ffmpeg.Stream, p config.Profile, notes *[]string) []AudioO
 			wantDefault = append(wantDefault, t.Default)
 		}
 	}
-	if p.Audio.KeepOthers {
+	if p.Audio.KeepOthers || p.Audio.Copy {
 		for _, s := range kept {
 			if consumed[s.Index] {
 				continue
@@ -220,16 +224,59 @@ func planAudio(kept []ffmpeg.Stream, p config.Profile, notes *[]string) []AudioO
 		}
 	}
 	if len(out) > 0 {
-		def := 0
-		for i, w := range wantDefault {
-			if w {
-				def = i
-				break
-			}
-		}
-		out[def].Default = true
+		out[defaultAudio(out, wantDefault, kept, p.Audio)].Default = true
 	}
 	return out
+}
+
+// defaultAudio picks the track players start with. The default language says which language;
+// within it, the track list's mark decides, or for copied audio the source's own default and
+// then the track with the most channels.
+func defaultAudio(out []AudioOut, wantDefault []bool, src []ffmpeg.Stream, p config.Audio) int {
+	in := func(l string) []int {
+		var at []int
+		for i, a := range out {
+			if l == "" || a.Lang == l {
+				at = append(at, i)
+			}
+		}
+		return at
+	}
+	choices := in(p.DefaultLang)
+	// A language the file lacks falls back to the first one of the keep list that it has.
+	for i := 0; len(choices) == 0 && i < len(p.Languages.Keep); i++ {
+		choices = in(p.Languages.Keep[i])
+	}
+	if len(choices) == 0 {
+		choices = in("")
+	}
+	if !p.Copy {
+		for _, i := range choices {
+			if wantDefault[i] {
+				return i
+			}
+		}
+		return choices[0]
+	}
+	source := map[int]ffmpeg.Stream{}
+	for _, s := range src {
+		source[s.Index] = s
+	}
+	for _, i := range choices {
+		if s := source[out[i].SrcIndex]; s.Default && (p.DefaultLang == "" || !isCommentary(s)) {
+			return i
+		}
+	}
+	best := -1
+	for _, i := range choices {
+		if p.DefaultLang != "" && !isCommentary(source[out[i].SrcIndex]) && (best < 0 || out[i].Channels > out[best].Channels) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return choices[0]
+	}
+	return best
 }
 
 // audioUnchanged reports whether the output audio is exactly the source audio.

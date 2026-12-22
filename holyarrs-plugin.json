@@ -1,7 +1,7 @@
 {
   "id": "transcode",
   "name": "Media Transcoder",
-  "version": "0.9.12",
+  "version": "0.9.13",
   "author": "roormonger",
   "description": "Re-encodes video and tidies audio and subtitle tracks, on import or by hand.",
   "icon_file": "icon.png",

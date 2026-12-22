@@ -47,8 +47,13 @@ type form struct {
 	Subs     []option
 	Checks   []option
 	Larger   []option
-	Types    string
-	Tracks   []config.AudioTrack
+	// The subtitle choices, with what an older profile means filled in.
+	SubLanguages   string
+	SubKeepAll     bool
+	SubDefaults    []option
+	SubDefaultLang string
+	Types          string
+	Tracks         []config.AudioTrack
 }
 
 // formTmpl draws the editor, after Balun's. The script hands the values to the
@@ -60,9 +65,9 @@ const formTmpl = `{{define "form"}}<form id="profile" onsubmit="return false">
 <label>Name<input type="text" name="name" maxlength="40" value="{{.P.Name}}"></label>
 <label>Working folder<select name="folder">{{template "options" .Folders}}</select><span>Files are made in a .transcode folder inside it.</span></label>
 </fieldset>
-<fieldset><legend>Video</legend>
+<fieldset id="video-options"><legend>Video</legend>
+<label class="check all"><input type="checkbox" name="process_video"{{if not .P.CopyVideo}} checked{{end}}> Process video<span>Off copies the video as it is.</span></label>
 <label class="wide">Video encoder<select name="encoder">{{template "options" .Encoders}}</select><span id="encoder-hint">{{if .Info.Hardware}}Runs on the NVIDIA graphics card.{{else}}Runs on the processor. Slower than the graphics card.{{end}}</span></label>
-<label>Container<select name="container">{{template "options" .Formats}}</select><span>mp4 holds text subtitles only.</span></label>
 <label>Rate control<select name="rate_control">{{template "options" .Modes}}</select></label>
 <label id="quality"{{if eq .P.RateControl "bitrate"}} hidden{{end}}><b>Quality (<i id="mode">{{if eq .P.RateControl "cq"}}CQ{{else if eq .P.RateControl "crf"}}CRF{{else}}QP{{end}}</i>)</b><input type="number" name="quality" min="10" max="{{.Info.MaxQuality}}" value="{{.Quality}}"><span>Lower is better and bigger.</span></label>
 <label id="bitrate"{{if ne .P.RateControl "bitrate"}} hidden{{end}}>Video bitrate (kbps)<input type="number" name="bitrate_k" min="200" max="200000" value="{{.Bitrate}}"><span>Average; the encoder aims for it.</span></label>
@@ -77,20 +82,29 @@ const formTmpl = `{{define "form"}}<form id="profile" onsubmit="return false">
 <label class="check"><input type="checkbox" name="crop_bars"{{if .P.CropBars}} checked{{end}}> Crop black bars<span>Samples the picture first. Encoded files only.</span></label>
 <label class="check"><input type="checkbox" name="deinterlace"{{if .P.Deinterlace}} checked{{end}}> Deinterlace<span>Only sources flagged as interlaced.</span></label>
 <label id="ten" class="check"{{if not .Info.TenBit}} hidden{{end}}><input type="checkbox" name="ten_bit_sdr"{{if .P.TenBitSDR}} checked{{end}}> 10-bit for SDR too<span>Less banding. HDR is always 10-bit.</span></label>
-<p class="wide note">Dolby Vision files are left as they are.</p>
+<p id="dv-note" class="wide note">Dolby Vision files are left as they are.</p>
 </fieldset>
-<fieldset><legend>Audio</legend>
+<fieldset id="audio-options"><legend>Audio</legend>
+<label>Languages to keep<input type="text" name="languages" value="{{.P.Languages}}"><span>Three letter codes with commas; und is untagged.</span></label>
+<label>Default language<input type="text" name="default_audio" maxlength="3" value="{{.P.DefaultAudio}}" placeholder="leave as is"><span>What players start with, such as eng.</span></label>
+<label class="check"><input type="checkbox" name="keep_all"{{if not .P.OnlyMatching}} checked{{end}}> If no track matches, keep all<span>So a foreign film is not left silent.</span></label>
+<label class="check"><input type="checkbox" name="drop_commentary"{{if .P.DropCommentary}} checked{{end}}> Drop commentary tracks<span>Only when another track stays.</span></label>
+<label class="check all"><input type="checkbox" name="process_audio"{{if not .P.CopyAudio}} checked{{end}}> Process audio<span>Off copies the tracks as they are.</span></label>
 <p class="all note">For each language you keep, the file gets these tracks in this order. A source track with the same channels is used; otherwise one with more is mixed down. Nothing is ever upmixed.</p>
 <div id="tracks" class="all"></div>
 <div class="all"><button type="button" id="add-track">Add audio track</button></div>
 <label class="check"><input type="checkbox" name="keep_other_audio"{{if .P.KeepOtherAudio}} checked{{end}}> Also keep other original tracks<span>Tracks in your languages that none above used.</span></label>
-<label class="check"><input type="checkbox" name="drop_commentary"{{if .P.DropCommentary}} checked{{end}}> Drop commentary tracks<span>Only when another track stays.</span></label>
 </fieldset>
-<fieldset><legend>Files and tracks</legend>
+<fieldset><legend>Subtitles</legend>
+<label>Languages to keep<input type="text" name="sub_languages" value="{{.SubLanguages}}"><span>Three letter codes with commas; und is untagged.</span></label>
+<label>Tracks<select name="subtitles">{{template "options" .Subs}}</select></label>
+<label class="check"><input type="checkbox" name="sub_keep_all"{{if .SubKeepAll}} checked{{end}}> If no track matches, keep all</label>
+<label>On by default<select name="sub_default">{{template "options" .SubDefaults}}</select><span>Players turn it on by themselves.</span></label>
+<label id="sub-lang">Default language<input type="text" name="sub_default_language" maxlength="3" value="{{.SubDefaultLang}}"><span>Such as eng.</span></label>
+</fieldset>
+<fieldset><legend>Files</legend>
 <label>File types to process<input type="text" name="file_types" value="{{.Types}}"><span>Other files are left alone.</span></label>
-<label>Languages to keep<input type="text" name="languages" value="{{.P.Languages}}"><span>Three letter codes with commas; und is untagged.</span></label>
-<label>Subtitles<select name="subtitles">{{template "options" .Subs}}</select></label>
-<label class="check"><input type="checkbox" name="keep_all"{{if not .P.OnlyMatching}} checked{{end}}> If no track matches, keep all<span>So a foreign film is not left silent.</span></label>
+<label>Container<select name="container">{{template "options" .Formats}}</select><span>mp4 holds text subtitles only.</span></label>
 </fieldset>
 <fieldset><legend>Output and safety</legend>
 <label>Check finished files<select name="verify">{{template "options" .Checks}}</select></label>
@@ -135,6 +149,13 @@ const show = () => {
 	byId('ten').hidden = !e.tenBit
 	byId('limit').hidden = form.elements.if_larger.value !== 'keep'
 	byId('curve').hidden = e.tenBit && form.elements.hdr.value !== 'tonemap'
+	byId('sub-lang').hidden = form.elements.sub_default.value === 'off'
+	// A stream that is not processed has its choices greyed out.
+	const video = form.elements.process_video.checked, audio = form.elements.process_audio.checked
+	for (const c of byId('video-options').querySelectorAll('input,select')) c.disabled = !video && c.name !== 'process_video'
+	byId('dv-note').hidden = !video
+	for (const c of document.querySelectorAll('#tracks input,#tracks select,#tracks button,#add-track,[name=keep_other_audio]')) c.disabled = !audio
+	if (audio) byId('add-track').disabled = byId('tracks').children.length >= 8
 	for (const c of document.querySelectorAll('.codec')) c.textContent = codecNames[e.codec]
 	byId('encoder-hint').textContent = e.hardware ? 'Runs on the NVIDIA graphics card.' : 'Runs on the processor. Slower than the graphics card.'
 	byId('preset-hint').textContent = e.id === 'libsvtav1' ? '0 is slowest and smallest, 13 fastest.' : e.hardware ? 'p1 fastest, p7 best quality.' : 'Slower presets make smaller files.'
@@ -155,12 +176,12 @@ form.elements.encoder.onchange = () => {
 }
 form.elements.rate_control.onchange = show
 form.elements.hdr.onchange = show
+for (const name of ['process_video', 'process_audio', 'sub_default']) form.elements[name].onchange = show
 form.elements.if_larger.onchange = show
-show()
 
 // The audio tracks are rows; their order is the order in the file.
 const rows = byId('tracks'), add = byId('add-track')
-const count = () => { add.disabled = rows.children.length >= 8 }
+const count = () => { add.disabled = !form.elements.process_audio.checked || rows.children.length >= 8 }
 const addTrack = (track) => {
 	const row = byId('track').content.firstElementChild.cloneNode(true)
 	for (const e of row.querySelectorAll('[data-f]')) {
@@ -181,6 +202,7 @@ const addTrack = (track) => {
 	count()
 }
 for (const track of {{.Tracks}}) addTrack(track)
+show()
 add.onclick = () => addTrack({layout: 'stereo', codec: 'aac', bitrateK: 0, title: '', downmix: 'dialogue_boost', useExisting: true})
 const tracks = () => [...rows.children].map((row) => {
 	const track = {}
@@ -266,6 +288,9 @@ func (s *site) form(p Profile) *form {
 	f.Subs = choose(p.Subtitles, "keep", "Keep", "text_only", "Keep text subtitles only", "none", "Remove")
 	f.Checks = choose(p.Verify, "full", "Decode the whole result", "sample", "Decode parts of it", "off", "No decoding")
 	f.Larger = choose(cmp.Or(p.IfLarger, "original"), "original", "Use the original file instead", "keep", "Keep the result", "fail", "Treat it as a failed job")
+	keep, onlyMatching, def, defLang := p.subtitleChoices()
+	f.SubLanguages, f.SubKeepAll, f.SubDefaultLang = keep, !onlyMatching, defLang
+	f.SubDefaults = choose(def, "off", "Nothing", "forced", "Forced only", "full", "Full subtitles")
 	f.Types = cmp.Or(p.FileTypes, usualTypes)
 	f.Tracks = p.tracks()
 	return f
@@ -309,7 +334,16 @@ func summary(p Profile) string {
 	if v.MaxHeight > 0 {
 		height = fmt.Sprintf("at most %dp", v.MaxHeight)
 	}
-	return fmt.Sprintf("%s, %s, preset %s, %s, %s, keeps %s. Works in %s.", encoder, rate, v.Preset, height, p.Container, p.Languages, p.Folder)
+	video := fmt.Sprintf("%s, %s, preset %s, %s", encoder, rate, v.Preset, height)
+	if p.CopyVideo {
+		video = "Video copied"
+	}
+	audio := ""
+	if p.CopyAudio {
+		audio = "audio copied, "
+	}
+	subs, _, _, _ := p.subtitleChoices()
+	return fmt.Sprintf("%s, %s%s, keeps %s audio and %s subtitles. Works in %s.", video, audio, p.Container, p.Languages, subs, p.Folder)
 }
 
 var profilesBack = link{Text: "Back to profiles", Href: "profiles.html"}
@@ -372,9 +406,15 @@ func (s *site) store(packed string) (int, []byte) {
 		HDR: v["hdr"], Container: v["container"], FileTypes: v["file_types"], Languages: v["languages"], OnlyMatching: v["keep_all"] == "false",
 		Subtitles: v["subtitles"], Verify: v["verify"], IfLarger: v["if_larger"], LargerLimit: number("larger_limit", "The size limit"),
 		FixTimestamps: v["fix_timestamps"] == "true", DropChapters: v["drop_chapters"] == "true",
+		CopyVideo: v["process_video"] == "false", CopyAudio: v["process_audio"] == "false", DefaultAudio: strings.TrimSpace(v["default_audio"]),
+		SubLanguages: strings.TrimSpace(v["sub_languages"]), SubOnlyMatching: v["sub_keep_all"] == "false",
+		SubDefault: v["sub_default"], SubDefaultLang: strings.TrimSpace(v["sub_default_language"]),
 		KeepOtherAudio: v["keep_other_audio"] == "true", DropCommentary: v["drop_commentary"] == "true", Tracks: []config.AudioTrack{}}
 	if text := v["tracks"]; text != "" && json.Unmarshal([]byte(text), &p.Tracks) != nil {
 		bad = append(bad, "the audio tracks could not be read")
+	}
+	if _, sent := v["sub_languages"]; sent && p.SubLanguages == "" {
+		bad = append(bad, "list at least one subtitle language to keep")
 	}
 	if p.IfLarger != "keep" {
 		p.LargerLimit = 0

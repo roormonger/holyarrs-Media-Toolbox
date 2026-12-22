@@ -425,7 +425,7 @@ func TestTracksAndFileChoices(t *testing.T) {
 	}
 	a := cfg.Audio.Tracks
 	if len(a) != 2 || a[0].Layout != "5.1" || a[1].Title != "Night" || !a[1].Normalize || cfg.Audio.KeepOthers ||
-		cfg.Languages.KeepAllIfNoMatch || !slices.Equal(cfg.Languages.Keep, []string{"eng", "jpn"}) ||
+		cfg.Audio.Languages.KeepAllIfNoMatch || !slices.Equal(cfg.Audio.Languages.Keep, []string{"eng", "jpn"}) ||
 		!slices.Equal(cfg.Files.Extensions, []string{"mkv", "mp4"}) || cfg.Verify.IfLarger != "keep" || cfg.Verify.LargerLimit != 10 ||
 		!cfg.Tidy.FixTimestamps || !cfg.Tidy.DropChapters {
 		t.Fatalf("%+v", cfg)
@@ -445,7 +445,7 @@ func TestTracksAndFileChoices(t *testing.T) {
 func TestOlderProfilesKeepTheirTracks(t *testing.T) {
 	old := Profile{Encoder: "libx265", Languages: "eng", Subtitles: "keep", Verify: "full", Container: "mkv", AddStereo: true}
 	cfg, err := old.config()
-	if err != nil || len(cfg.Audio.Tracks) != 1 || !cfg.Languages.KeepAllIfNoMatch || cfg.Verify.IfLarger != "original" {
+	if err != nil || len(cfg.Audio.Tracks) != 1 || !cfg.Audio.Languages.KeepAllIfNoMatch || cfg.Verify.IfLarger != "original" {
 		t.Fatalf("%v %+v", err, cfg)
 	}
 }

@@ -181,11 +181,11 @@ func pickExternal(ext []ExternalSub, p config.Profile, mp4 bool, embedded []SubO
 	}
 	var matched []ExternalSub
 	for _, e := range ext {
-		if inList(e.Lang, p.Languages.Keep) {
+		if inList(e.Lang, p.Subtitles.Languages.Keep) {
 			matched = append(matched, e)
 		}
 	}
-	if len(matched) == 0 && p.Languages.KeepAllIfNoMatch {
+	if len(matched) == 0 && p.Subtitles.Languages.KeepAllIfNoMatch {
 		matched = ext
 	}
 	if mode == "keep" {

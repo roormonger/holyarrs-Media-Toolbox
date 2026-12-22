@@ -104,6 +104,8 @@ After a new build, copy the two files again and reload the plugin.
 - **Dashboard** shows recent transcodes, totals, running and finished jobs.
 - **Jobs** holds saved jobs. An auto job picks new downloads by movie or show and by Library folder; the first one that matches wins. An auto job can instead look in a folder once in each hour you tick. A manual job works on a folder or Library folder when you press Run now, and leaves alone what it has done.
 - A job can be held to hours of the day. A download waiting for them is imported when it is done, or as the original after 48 hours.
+- **Process video** and **Process audio** can be switched off in a profile. That stream is then copied as it is, so a profile with both off only removes unwanted audio and subtitle tracks and sets which ones play by default.
+- Audio and subtitles each have their own languages to keep. A profile can set the default audio language, and whether forced, full or no subtitles are on by default.
 - A profile has the choices of Balun's profile page, except embedding the subtitle files beside a video: those are copied along as they are.
 - The plugin settings page holds what applies to the whole plugin: what to do when a download cannot be processed, files at once, job history and logging. Files at once can also be changed on the Dashboard.
 - The plugin reads titles, downloads, Library folders and artwork from HolyArrs, to match jobs and to draw the Dashboard.

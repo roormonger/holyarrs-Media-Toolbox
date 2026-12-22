@@ -18,6 +18,7 @@ const (
 	SkipHEVCSource  = "hevc_source"
 	SkipNothingToDo = "nothing_to_do"
 	SkipLarger      = "larger"
+	SkipMP4Audio    = "mp4_audio"
 )
 
 // Plan says what the output file will contain.
@@ -37,11 +38,13 @@ type Plan struct {
 
 // VideoPlan is what happens to the video stream.
 type VideoPlan struct {
-	SrcIndex int    `json:"srcIndex"`
-	Encode   bool   `json:"encode"` // false means copy
-	HDR      bool   `json:"hdr"`
-	Profile  string `json:"profile"` // main | main10 | high (empty for AV1)
-	PixFmt   string `json:"pixFmt"`  // yuv420p | p010le (10-bit, whichever encoder)
+	SrcIndex int  `json:"srcIndex"`
+	Encode   bool `json:"encode"` // false means copy
+	// Untouched says the profile does not process video at all.
+	Untouched bool   `json:"untouched,omitempty"`
+	HDR       bool   `json:"hdr"`
+	Profile   string `json:"profile"` // main | main10 | high (empty for AV1)
+	PixFmt    string `json:"pixFmt"`  // yuv420p | p010le (10-bit, whichever encoder)
 	// Codec is what the output video is: hevc | h264 | av1. Container is mkv | mp4.
 	Codec     string `json:"codec"`
 	Container string `json:"container"`
@@ -162,17 +165,102 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 	if v == nil {
 		return skip(SkipNoVideo)
 	}
+	mp4 := p.Video.Container == "mp4"
+	if p.Video.Copy {
+		plan.Video = VideoPlan{SrcIndex: v.Index, Codec: v.Codec, Container: p.Video.Container, Untouched: true}
+	} else if reason := planVideo(&plan, info, p); reason != "" {
+		return skip(reason)
+	}
+
+	// Audio.
+	allAudio := info.Audio()
+	keptAudio := keepTracks(allAudio, p.Audio.Languages.Keep, p.Audio.Languages.KeepAllIfNoMatch)
+	if p.Audio.DropCommentary {
+		var main []ffmpeg.Stream
+		for _, a := range keptAudio {
+			if !isCommentary(a) {
+				main = append(main, a)
+			}
+		}
+		if len(main) > 0 && len(main) < len(keptAudio) {
+			plan.Notes = append(plan.Notes, fmt.Sprintf("%d commentary track(s) dropped", len(keptAudio)-len(main)))
+			keptAudio = main
+		}
+	}
+	plan.Audio = planAudio(keptAudio, p, &plan.Notes)
+	if p.Audio.Copy && len(plan.Audio) == 0 && len(keptAudio) > 0 {
+		return skip(SkipMP4Audio) // better left alone than made silent
+	}
+
+	// Subtitles.
+	allSubs := info.Subtitles()
+	var subs []SubOut
+	keptSubs := keepTracks(allSubs, p.Subtitles.Languages.Keep, p.Subtitles.Languages.KeepAllIfNoMatch)
+	if p.Subtitles.Mode == "none" {
+		keptSubs = nil
+	}
+	for _, s := range keptSubs {
+		if (p.Subtitles.Mode == "text_only" || mp4) && imageSub(s.Codec) {
+			plan.Notes = append(plan.Notes, fmt.Sprintf("picture subtitle track %d (%s) dropped%s", s.Index, s.Codec, map[bool]string{true: " (mp4 holds text subtitles only)", false: ""}[mp4]))
+			continue
+		}
+		switch s.Codec {
+		case "eia_608", "cc_dec", "dvb_teletext", "bin_data":
+			plan.Notes = append(plan.Notes, fmt.Sprintf("subtitle track %d (%s) cannot go into %s and was dropped", s.Index, s.Codec, p.Video.Container))
+			continue
+		}
+		so := SubOut{SrcIndex: s.Index, Forced: s.Forced, Lang: lang(s)}
+		switch {
+		case mp4 && s.Codec != "mov_text":
+			so.Convert = "mov_text"
+		case !mp4 && s.Codec == "mov_text":
+			so.Convert = "srt"
+		}
+		subs = append(subs, so)
+	}
+	defaultSubtitle(subs, allSubs, p.Subtitles)
+	plan.Subs = subs
+	plan.ExtSubs, plan.ExtKeep = pickExternal(ext, p, mp4, subs, &plan.Notes)
+
+	// Attachments: keep fonts (ASS subtitles need them), drop cover images.
+	droppedAttach := 0
+	for _, s := range info.Streams {
+		if s.Type != "attachment" {
+			continue
+		}
+		if mp4 {
+			droppedAttach++
+			continue
+		}
+		if strings.Contains(s.MimeType, "font") || s.Codec == "ttf" || s.Codec == "otf" {
+			plan.Attach = append(plan.Attach, s.Index)
+		} else {
+			droppedAttach++
+		}
+	}
+
+	// A copy that would change nothing is not worth doing.
+	if !plan.Video.Encode && audioUnchanged(plan.Audio, allAudio) && containerIs(info.Container, p.Video.Container) && len(plan.Subs) == len(allSubs) && !subsConverted(plan.Subs) && droppedAttach == 0 && len(plan.ExtSubs) == 0 && len(plan.ExtKeep) == 0 &&
+		!defaultsChanged(plan, allAudio, allSubs) {
+		return skip(SkipNothingToDo)
+	}
+	return plan
+}
+
+// planVideo fills in what happens to the video when the profile processes it, and returns
+// a skip reason when the file is to be left alone.
+func planVideo(plan *Plan, info *ffmpeg.Info, p config.Profile) string {
+	v := info.MainVideo()
 	if v.DolbyVision && p.Video.DolbyVision == "skip" {
-		return skip(SkipDolbyVision)
+		return SkipDolbyVision
 	}
 
 	// Video.
 	enc, _ := config.EncoderByID(p.Video.Encoder)
-	mp4 := p.Video.Container == "mp4"
 	plan.Video = VideoPlan{SrcIndex: v.Index, Encode: true, Codec: enc.Codec, Container: p.Video.Container, Rate: rateText(p.Video, enc)}
 	if v.Codec == enc.Codec {
 		if p.Video.HEVCSource == "skip" {
-			return skip(SkipHEVCSource)
+			return SkipHEVCSource
 		}
 		plan.Video.Encode = false
 		if limit := p.Video.HEVCReencodeAboveMbps; limit > 0 {
@@ -222,82 +310,69 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 			plan.Video.Profile, plan.Video.PixFmt = profileFor(enc.Codec, true), "p010le"
 		}
 	}
+	return ""
+}
 
-	// Audio.
-	allAudio := info.Audio()
-	keptAudio := keepTracks(allAudio, p.Languages.Keep, p.Languages.KeepAllIfNoMatch)
-	if p.Audio.DropCommentary {
-		var main []ffmpeg.Stream
-		for _, a := range keptAudio {
-			if !isCommentary(a) {
-				main = append(main, a)
-			}
-		}
-		if len(main) > 0 && len(main) < len(keptAudio) {
-			plan.Notes = append(plan.Notes, fmt.Sprintf("%d commentary track(s) dropped", len(keptAudio)-len(main)))
-			keptAudio = main
-		}
-	}
-	plan.Audio = planAudio(keptAudio, p, &plan.Notes)
-
-	// Subtitles.
-	allSubs := info.Subtitles()
-	var subs []SubOut
-	keptSubs := keepTracks(allSubs, p.Languages.Keep, p.Languages.KeepAllIfNoMatch)
-	if p.Subtitles.Mode == "none" {
-		keptSubs = nil
-	}
-	for _, s := range keptSubs {
-		if (p.Subtitles.Mode == "text_only" || mp4) && imageSub(s.Codec) {
-			plan.Notes = append(plan.Notes, fmt.Sprintf("picture subtitle track %d (%s) dropped%s", s.Index, s.Codec, map[bool]string{true: " (mp4 holds text subtitles only)", false: ""}[mp4]))
-			continue
-		}
-		switch s.Codec {
-		case "eia_608", "cc_dec", "dvb_teletext", "bin_data":
-			plan.Notes = append(plan.Notes, fmt.Sprintf("subtitle track %d (%s) cannot go into %s and was dropped", s.Index, s.Codec, p.Video.Container))
-			continue
-		}
-		so := SubOut{SrcIndex: s.Index, Forced: s.Forced, Lang: lang(s)}
-		switch {
-		case mp4 && s.Codec != "mov_text":
-			so.Convert = "mov_text"
-		case !mp4 && s.Codec == "mov_text":
-			so.Convert = "srt"
-		}
-		subs = append(subs, so)
-	}
-	// The default flag survives only on the first English forced track.
+// defaultSubtitle marks the one subtitle the profile wants players to turn on, and clears
+// the rest. A language the file lacks gets no default: another one would be unwanted text.
+func defaultSubtitle(subs []SubOut, src []ffmpeg.Stream, p config.Subtitles) {
 	for i := range subs {
-		if subs[i].Forced && subs[i].Lang == "eng" {
-			subs[i].Default = true
+		subs[i].Default = false
+	}
+	if p.Default == "off" {
+		return
+	}
+	full := p.Default == "full"
+	lang := p.DefaultLang
+	if lang == "" {
+		lang = "eng"
+	}
+	titles := map[int]ffmpeg.Stream{}
+	for _, s := range src {
+		titles[s.Index] = s
+	}
+	found := -1
+	for i, s := range subs {
+		t := titles[s.SrcIndex]
+		if s.Lang != lang || s.Forced == full || full && isCommentary(t) {
+			continue
+		}
+		if !full || !strings.Contains(strings.ToLower(t.Title), "sdh") {
+			found = i
 			break
 		}
+		if found < 0 {
+			found = i // captions for the hard of hearing, when there is nothing plainer
+		}
 	}
-	plan.Subs = subs
-	plan.ExtSubs, plan.ExtKeep = pickExternal(ext, p, mp4, subs, &plan.Notes)
+	if found >= 0 {
+		subs[found].Default = true
+	}
+}
 
-	// Attachments: keep fonts (ASS subtitles need them), drop cover images.
-	droppedAttach := 0
-	for _, s := range info.Streams {
-		if s.Type != "attachment" {
-			continue
-		}
-		if mp4 {
-			droppedAttach++
-			continue
-		}
-		if strings.Contains(s.MimeType, "font") || s.Codec == "ttf" || s.Codec == "otf" {
-			plan.Attach = append(plan.Attach, s.Index)
-		} else {
-			droppedAttach++
+// defaultsChanged reports whether players would start with other tracks than in the source.
+// It is asked only when the output has the source's audio and subtitle tracks, in order.
+func defaultsChanged(plan Plan, audio, subs []ffmpeg.Stream) bool {
+	was, is := 0, 0 // with no track flagged, players take the first
+	for i := len(audio) - 1; i >= 0; i-- {
+		if audio[i].Default {
+			was = i
 		}
 	}
-
-	// A copy that would change nothing is not worth doing.
-	if !plan.Video.Encode && audioUnchanged(plan.Audio, allAudio) && containerIs(info.Container, p.Video.Container) && len(plan.Subs) == len(allSubs) && !subsConverted(plan.Subs) && droppedAttach == 0 && len(plan.ExtSubs) == 0 && len(plan.ExtKeep) == 0 {
-		return skip(SkipNothingToDo)
+	for i, a := range plan.Audio {
+		if a.Default {
+			is = i
+		}
 	}
-	return plan
+	if was != is {
+		return true
+	}
+	for i, s := range plan.Subs {
+		if s.Default != subs[i].Default {
+			return true
+		}
+	}
+	return false
 }
 
 // containerIs reports whether ffprobe's format name is the wanted container.
@@ -372,6 +447,8 @@ func (p Plan) Describe() []string {
 	depth := map[bool]string{true: "10-bit", false: "8-bit"}[v.PixFmt == "p010le"]
 	label := codecLabel(v.Codec)
 	switch {
+	case v.Untouched:
+		out = append(out, "video: copied as it is")
 	case !v.Encode:
 		out = append(out, fmt.Sprintf("video: copied as it is (already %s)", label))
 	case v.ToneMap:
@@ -431,7 +508,9 @@ func SkipText(reason string) string {
 	case SkipLarger:
 		return "the result was not smaller than the source, so the original is kept"
 	case SkipNothingToDo:
-		return "nothing to change (already the wanted codec and container, with the wanted tracks)"
+		return "nothing to change (the video, container and tracks are already as wanted)"
+	case SkipMP4Audio:
+		return "an mp4 file cannot hold this file's audio, and the profile does not process audio"
 	}
 	return reason
 }

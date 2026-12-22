@@ -143,6 +143,9 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 		}
 		a = append(a, videoEncoderArgs(v, p.Video, opt)...)
 	}
+	if v.Untouched && v.Container == "mp4" {
+		a = append(a, "-strict", "unofficial") // or a copied Dolby Vision record is left out
+	}
 	if v.Container == "mp4" {
 		a = append(a, "-movflags", "+faststart")
 		if v.Codec == config.CodecHEVC {

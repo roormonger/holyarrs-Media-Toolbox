@@ -13,15 +13,17 @@ type Files struct {
 	Extensions []string `json:"extensions"`
 }
 
-// Languages says which audio and subtitle tracks stay.
+// Languages says which tracks of one kind stay.
 type Languages struct {
-	// Keep lists ISO 639-2 codes (eng, und, ...) of audio/subtitle tracks to keep.
+	// Keep lists ISO 639-2 codes (eng, und, ...) of the tracks to keep.
 	Keep             []string `json:"keep"`
 	KeepAllIfNoMatch bool     `json:"keepAllIfNoMatch"`
 }
 
 // Video is the video policy.
 type Video struct {
+	// Copy leaves the video stream as it is: none of the choices below apply.
+	Copy bool `json:"copy"`
 	// Encoder is the ffmpeg video encoder (see Encoders). Empty means a profile saved
 	// before encoders could be chosen: hevc_nvenc with the old QP setting.
 	Encoder string `json:"encoder"`
@@ -82,6 +84,13 @@ type AudioTrack struct {
 
 // Audio is the policy for the audio tracks.
 type Audio struct {
+	// Languages says which audio tracks stay.
+	Languages Languages `json:"languages"`
+	// DefaultLang is the language players start with ("" leaves the choice to the track list,
+	// or to the source file when the audio is copied).
+	DefaultLang string `json:"defaultLanguage"`
+	// Copy keeps the source tracks as they are: nothing is converted or added.
+	Copy bool `json:"copy"`
 	// Tracks are the wanted output tracks, in output order. Nil means "not set up yet"
 	// (a profile saved before this list existed); an empty list means none.
 	Tracks []AudioTrack `json:"tracks"`
@@ -107,7 +116,12 @@ func Channels(layout string) int {
 
 // Subtitles says what happens to the subtitle tracks that match the languages.
 type Subtitles struct {
-	Mode string `json:"mode"` // keep | text_only | none
+	Languages Languages `json:"languages"`
+	// Default is the subtitle players turn on by themselves: off | forced | full, in
+	// DefaultLang. Empty means forced.
+	Default     string `json:"default"`
+	DefaultLang string `json:"defaultLanguage"`
+	Mode        string `json:"mode"` // keep | text_only | none
 	// External is what happens to subtitle files that sit next to the video: ignore them, keep
 	// them as files beside the result, or embed the text ones in the result (the rest are kept).
 	External string `json:"external"` // ignore | keep | embed
@@ -175,7 +189,6 @@ type Profile struct {
 	} `json:"paths"`
 
 	Files     Files     `json:"files"`
-	Languages Languages `json:"languages"`
 	Video     Video     `json:"video"`
 	Audio     Audio     `json:"audio"`
 	Subtitles Subtitles `json:"subtitles"`
@@ -194,8 +207,9 @@ func DefaultProfile() Profile {
 	p.OnFailure = "fail_open"
 	p.Paths.OutputDir = "/transcoded"
 	p.Files.Extensions = []string{"mkv", "mp4", "m4v", "avi", "ts"}
-	p.Languages.Keep = []string{"eng", "und"}
-	p.Languages.KeepAllIfNoMatch = true
+	p.Audio.Languages = Languages{Keep: []string{"eng", "und"}, KeepAllIfNoMatch: true}
+	p.Subtitles.Languages = Languages{Keep: []string{"eng", "und"}, KeepAllIfNoMatch: true}
+	p.Subtitles.Default, p.Subtitles.DefaultLang = "forced", "eng"
 	p.Video = DefaultVideoFor(Video{Container: "mkv", DolbyVision: "skip", HEVCSource: "copy"}, "hevc_nvenc")
 	p.Subtitles.Mode, p.Subtitles.External = "keep", "keep"
 	p.Video.HDRMode, p.Video.Tonemapper = "keep", "hable"

@@ -44,6 +44,13 @@ func OutputName(srcPath string, v config.Video) string {
 	}
 	base := filepath.Base(srcPath)
 	name := strings.TrimSuffix(base, filepath.Ext(base))
+	ext := ".mkv"
+	if v.Container == "mp4" {
+		ext = ".mp4"
+	}
+	if v.Copy { // the video is as it was, so the name's codec is still right
+		return name + ext
+	}
 	replaced := false
 	for _, re := range others {
 		if re.MatchString(name) {
@@ -60,10 +67,6 @@ func OutputName(srcPath string, v config.Video) string {
 		name = name[:loc[0]] + "." + token + name[loc[0]:]
 	default:
 		name += "." + token
-	}
-	ext := ".mkv"
-	if v.Container == "mp4" {
-		ext = ".mp4"
 	}
 	return name + ext
 }

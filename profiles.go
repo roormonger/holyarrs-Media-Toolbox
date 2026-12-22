@@ -37,8 +37,19 @@ type Profile struct {
 	MaxHeight     int    `json:"max_height,omitempty"`
 	HDR           string `json:"hdr"`
 	Container     string `json:"container"`
-	FileTypes     string `json:"file_types,omitempty"` // empty is the usual ones
-	Languages     string `json:"languages"`
+	// CopyVideo and CopyAudio switch processing of that stream off. Off is what is saved,
+	// so profiles from before the switches process both.
+	CopyVideo    bool   `json:"copy_video,omitempty"`
+	CopyAudio    bool   `json:"copy_audio,omitempty"`
+	DefaultAudio string `json:"default_audio,omitempty"` // empty is not chosen
+	// Empty subtitle languages are a profile from before subtitles had their own, which
+	// used the audio ones. The default subtitle was the English forced one.
+	SubLanguages    string `json:"sub_languages,omitempty"`
+	SubOnlyMatching bool   `json:"sub_only_matching,omitempty"`
+	SubDefault      string `json:"sub_default,omitempty"`
+	SubDefaultLang  string `json:"sub_default_language,omitempty"`
+	FileTypes       string `json:"file_types,omitempty"` // empty is the usual ones
+	Languages       string `json:"languages"`
 	// OnlyMatching leaves a file without a wanted language with no tracks
 	// of that kind, where otherwise all of them stay.
 	OnlyMatching bool `json:"only_matching,omitempty"`
@@ -76,6 +87,16 @@ func (f Profile) tracks() []config.AudioTrack {
 	return []config.AudioTrack{}
 }
 
+// subtitleChoices are the subtitle languages, whether only matching ones stay, and the
+// default subtitle with its language.
+func (f Profile) subtitleChoices() (keep string, onlyMatching bool, def, defLang string) {
+	keep, onlyMatching = f.SubLanguages, f.SubOnlyMatching
+	if keep == "" {
+		keep, onlyMatching = f.Languages, f.OnlyMatching
+	}
+	return keep, onlyMatching, cmp.Or(f.SubDefault, "forced"), cmp.Or(f.SubDefaultLang, "eng")
+}
+
 // defaultBitrateK is used when a bitrate is asked for and none given.
 const defaultBitrateK = 4000
 
@@ -110,6 +131,7 @@ func (f Profile) config() (config.Profile, error) {
 	v.Tonemapper = cmp.Or(f.Tonemapper, "hable")
 	v.CropBars, v.Deinterlace = f.CropBars, f.Deinterlace
 	v.TenBitSDR = f.TenBitSDR && enc.TenBit
+	v.Copy = f.CopyVideo
 	p.Video = v
 	switch {
 	case !slices.Contains([]string{"copy", "skip"}, v.HEVCSource):
@@ -126,8 +148,12 @@ func (f Profile) config() (config.Profile, error) {
 		return p, errors.New("choose how finished files are checked")
 	}
 	p.Files.Extensions = f.types()
-	p.Languages.Keep = list(f.Languages)
-	p.Languages.KeepAllIfNoMatch = !f.OnlyMatching
+	p.Audio.Languages = config.Languages{Keep: list(f.Languages), KeepAllIfNoMatch: !f.OnlyMatching}
+	p.Audio.DefaultLang = f.DefaultAudio
+	p.Audio.Copy = f.CopyAudio
+	keep, onlyMatching, def, defLang := f.subtitleChoices()
+	p.Subtitles.Languages = config.Languages{Keep: list(keep), KeepAllIfNoMatch: !onlyMatching}
+	p.Subtitles.Default, p.Subtitles.DefaultLang = def, defLang
 	p.Audio.Tracks = f.tracks()
 	p.Audio.KeepOthers = f.KeepOtherAudio
 	p.Audio.DropCommentary = f.DropCommentary

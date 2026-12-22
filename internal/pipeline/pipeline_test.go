@@ -132,7 +132,7 @@ func TestPlanStereoRules(t *testing.T) {
 	}
 	// ...but with keep-all off, there is no audio kept
 	p5 := p
-	p5.Languages.KeepAllIfNoMatch = false
+	p5.Audio.Languages.KeepAllIfNoMatch = false
 	if pl = MakePlan(info(h264, audio("ac3", "jpn", 6, "5.1")), p5); len(pl.Audio) != 0 {
 		t.Fatalf("no match, no keep-all: %+v", pl.Audio)
 	}
@@ -175,7 +175,7 @@ func TestPlanAudioTrackList(t *testing.T) {
 		t.Errorf("nearest higher for 5.1 should be the 7-channel track: %+v", pl.Audio)
 	}
 	// two languages each get the set, grouped by language in the profile's order
-	p.Languages.Keep = []string{"eng", "fre"}
+	p.Audio.Languages.Keep = []string{"eng", "fre"}
 	pl = MakePlan(info(h264, audio("ac3", "fre", 6, "5.1"), audio("ac3", "eng", 6, "5.1")), p)
 	if len(pl.Audio) != 4 || pl.Audio[0].Lang != "eng" || pl.Audio[2].Lang != "fre" || pl.Audio[1].Title != "English Stereo (AAC)" {
 		t.Fatalf("two languages: %+v", pl.Audio)

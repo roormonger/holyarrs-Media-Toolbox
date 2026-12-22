@@ -146,7 +146,7 @@ func TestWhatHappensToExternalSubtitles(t *testing.T) {
 
 	// the plan and the ffmpeg command carry them: one more input per embedded file, mapped and tagged
 	both := extProfile("embed")
-	both.Languages.Keep = []string{"eng", "fre"}
+	both.Subtitles.Languages.Keep = []string{"eng", "fre"}
 	pl = MakePlanWith(in, both, ext[:2])
 	args := strings.Join(BuildArgs("/src.mkv", "/dst.mkv", pl, both, Options{Encoder: EncoderSoftware}), " ")
 	for _, want := range []string{"-i /src.mkv -i " + en + " -i " + fr, "-map 1:0 -map 2:0", "-c:s:0 srt -metadata:s:s:0 language=eng", "-c:s:1 srt -metadata:s:s:1 language=fre"} {

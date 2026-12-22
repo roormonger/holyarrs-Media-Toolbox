@@ -79,14 +79,19 @@ func verify(ctx context.Context, tools *ffmpeg.Tools, src *ffmpeg.Info, srcSize 
 		}
 	}
 
-	// Size.
-	if err := sizeCheck(outSize, srcSize, plan, p.Verify); err != nil {
-		return err
+	// Size. Cleaning up tracks alone is worth having at any size.
+	if !cleanupOnly(p) {
+		if err := sizeCheck(outSize, srcSize, plan, p.Verify); err != nil {
+			return err
+		}
 	}
 
 	// Decode.
-	return decodeCheck(ctx, tools, out, oi.Duration, p.Verify.FullDecode, useCUDA(p, opt), progress)
+	return decodeCheck(ctx, tools, out, oi.Duration, p.Verify.FullDecode, useCUDA(p, opt) && !plan.Video.Untouched, progress)
 }
+
+// cleanupOnly says the profile processes neither video nor audio.
+func cleanupOnly(p config.Profile) bool { return p.Video.Copy && p.Audio.Copy }
 
 func decodeCheck(ctx context.Context, tools *ffmpeg.Tools, out string, dur float64, mode string, cuda bool, progress func(float64)) error {
 	if mode == "off" {
