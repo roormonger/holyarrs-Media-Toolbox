@@ -443,7 +443,7 @@ window.live = (d) => {
 const wait = () => { timer = setTimeout(poll, busy ? 2000 : 10000) }
 const poll = () => {
 	clearTimeout(timer)
-	if (document.hidden) return // coming back to the tab asks again
+	if (document.hidden || window.expired) return // coming back to the tab asks again
 	// An open list holds the update off, so it is not shut while being read.
 	if (document.querySelector('details[open]')) { timer = setTimeout(poll, 1000); return }
 	const s = document.createElement('script')
@@ -453,7 +453,7 @@ const poll = () => {
 	s.onerror = () => {
 		s.remove()
 		if (++failed < 3) { timer = setTimeout(poll, 2000); return }
-		setTimeout(() => location.reload(), busy ? 5000 : 30000)
+		setTimeout(() => { if (!window.expired) location.reload() }, busy ? 5000 : 30000)
 	}
 	document.head.append(s)
 }

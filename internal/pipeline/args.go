@@ -126,6 +126,12 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 	for _, t := range plan.Attach {
 		m(t)
 	}
+	mp4Covers := plan.Video.Container == "mp4"
+	if mp4Covers {
+		for _, c := range plan.Covers {
+			m(c.SrcIndex)
+		}
+	}
 	chapters := "0"
 	if p.Tidy.DropChapters {
 		chapters = "-1"
@@ -134,12 +140,17 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 
 	// Video.
 	v := plan.Video
+	videoStart := len(a)
 	switch {
 	case !v.Encode:
 		a = append(a, "-c:v", "copy")
 	default:
 		if vf := videoFilters(v); vf != "" {
-			a = append(a, "-vf", vf)
+			if mp4Covers && len(plan.Covers) > 0 {
+				a = append(a, "-filter:v:0", vf) // a copied cover takes no filter
+			} else {
+				a = append(a, "-vf", vf)
+			}
 		}
 		a = append(a, videoEncoderArgs(v, p.Video, opt)...)
 	}
@@ -149,7 +160,11 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 	if v.Container == "mp4" {
 		a = append(a, "-movflags", "+faststart")
 		if v.Codec == config.CodecHEVC {
-			a = append(a, "-tag:v", "hvc1") // the tag Apple players need
+			tag := "-tag:v"
+			if len(plan.Covers) > 0 {
+				tag = "-tag:v:0"
+			}
+			a = append(a, tag, "hvc1") // the tag Apple players need
 		}
 	}
 	if v.Encode && v.HDR {
@@ -157,6 +172,23 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 	}
 	if v.Encode && v.ToneMap {
 		a = append(a, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709")
+	}
+	if mp4Covers && len(plan.Covers) > 0 {
+		firstVideoOnly(a[videoStart:]) // or a copied cover is given the encoder's options
+	}
+
+	if v.Untagged {
+		a = append(a, "-metadata:s:v:0", "language=und")
+	}
+	if mp4Covers {
+		for i := range plan.Covers {
+			idx := strconv.Itoa(i + 1)
+			a = append(a, "-c:v:"+idx, "copy", "-disposition:v:"+idx, "attached_pic")
+		}
+	}
+
+	for _, c := range plan.Chapters {
+		a = append(a, "-metadata:c:"+strconv.Itoa(c.N), "title="+c.Name)
 	}
 
 	// Audio.
@@ -171,8 +203,17 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 			a = append(a, "-metadata:s:a:"+idx, "language="+au.Lang)
 		} else {
 			a = append(a, "-c:a:"+idx, "copy")
+			if au.Lang == "und" && !plan.Explicit {
+				a = append(a, "-metadata:s:a:"+idx, "language=und")
+			}
+			if !plan.Explicit {
+				a = append(a, trackTags("a:"+idx, "", au.SetTitle, v.Container)...)
+			}
 		}
-		if au.Default {
+		if plan.Explicit {
+			a = append(a, trackTags("a:"+idx, au.Lang, au.SetTitle, v.Container)...)
+			a = append(a, "-disposition:a:"+idx, disposition(au.Default, false, au.Flags))
+		} else if au.Default {
 			a = append(a, "-disposition:a:"+idx, "default")
 		} else {
 			a = append(a, "-disposition:a:"+idx, "0")
@@ -196,6 +237,15 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 		case s.Forced:
 			disp = "forced"
 		}
+		if plan.Explicit {
+			a = append(a, trackTags("s:"+idx, s.Lang, s.SetTitle, v.Container)...)
+			disp = disposition(s.Default, s.Forced, s.Flags)
+		} else if s.Lang == "und" {
+			a = append(a, "-metadata:s:s:"+idx, "language=und")
+		}
+		if !plan.Explicit {
+			a = append(a, trackTags("s:"+idx, "", s.SetTitle, v.Container)...)
+		}
 		a = append(a, "-disposition:s:"+idx, disp)
 	}
 	for k, x := range plan.ExtSubs {
@@ -215,10 +265,64 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 		}
 		a = append(a, "-disposition:s:"+idx, disp)
 	}
+	if !mp4Covers {
+		for i, c := range plan.Covers {
+			idx := strconv.Itoa(len(plan.Attach) + i) // after the mapped attachments
+			a = append(a, "-attach", c.File, "-metadata:s:t:"+idx, "mimetype="+c.Mime, "-metadata:s:t:"+idx, "filename="+c.Name)
+		}
+	}
 	if len(plan.Attach) > 0 {
 		a = append(a, "-c:t", "copy")
 	}
+	if plan.Explicit && v.Container != "mp4" {
+		// Without this the Matroska muxer picks a default track where none was chosen.
+		a = append(a, "-default_mode", "passthrough")
+	}
 	return append(a, dst)
+}
+
+// firstVideoOnly narrows option and value pairs to the first video stream.
+func firstVideoOnly(a []string) {
+	for i := 0; i+1 < len(a); i += 2 {
+		switch flag := a[i]; {
+		case strings.HasSuffix(flag, ":v:0") || flag == "-movflags" || flag == "-strict":
+		case strings.HasSuffix(flag, ":v"):
+			a[i] += ":0"
+		default:
+			a[i] += ":v:0"
+		}
+	}
+}
+
+// trackTags writes a chosen track's language ("" keeps it) and name (nil keeps it).
+func trackTags(spec, language string, title *string, container string) []string {
+	var a []string
+	if language != "" {
+		a = append(a, "-metadata:s:"+spec, "language="+language)
+	}
+	if title != nil {
+		a = append(a, "-metadata:s:"+spec, "title="+*title)
+		if container == "mp4" {
+			a = append(a, "-metadata:s:"+spec, "handler_name="+*title)
+		}
+	}
+	return a
+}
+
+// disposition is ffmpeg's flag list for one output track, "0" for none.
+func disposition(def, forced bool, others []string) string {
+	var f []string
+	if def {
+		f = append(f, "default")
+	}
+	if forced {
+		f = append(f, "forced")
+	}
+	f = append(f, others...)
+	if len(f) == 0 {
+		return "0"
+	}
+	return strings.Join(f, "+")
 }
 
 // videoEncoderArgs are the options of the video encoder: its name, then the settings of

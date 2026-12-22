@@ -20,15 +20,17 @@ var (
 
 // editor is the job form's fields.
 type editor struct {
-	R        Rule
-	Media    []option
-	Folders  []option // Library folders for new downloads
-	Libs     []option // Library folders for a folder job
-	NoList   string   // why the Library folders could not be read
-	Profiles []option
-	Watches  []option
-	Outputs  []option
-	Grid     []string // the hours that are on, a string of 24 digits per weekday
+	// Originals says what becomes of a replaced file.
+	Originals string
+	R         Rule
+	Media     []option
+	Folders   []option // Library folders for new downloads
+	Libs      []option // Library folders for a folder job
+	NoList    string   // why the Library folders could not be read
+	Profiles  []option
+	Watches   []option
+	Outputs   []option
+	Grid      []string // the hours that are on, a string of 24 digits per weekday
 }
 
 func (s *site) libraryFolders(ctx context.Context) ([]libraryFolder, error) {
@@ -161,7 +163,7 @@ func (s *site) ruleForm(ctx context.Context, r Rule) *editor {
 		r.Grid, r.Schedule = gridOf(r), ""
 	}
 	r.Watch = r.watch()
-	e := &editor{R: r, Grid: r.Grid}
+	e := &editor{R: r, Grid: r.Grid, Originals: s.q.originalsNote()}
 	if len(e.Grid) != 7 {
 		e.Grid = slices.Repeat([]string{strings.Repeat("1", 24)}, 7)
 	}
@@ -248,11 +250,12 @@ func (s *site) rulePage(ctx context.Context, parts []string) (int, []byte) {
 		if r.Type != ruleManual {
 			break
 		}
+		before := s.q.lastJob()
 		n := s.q.runRule(r, true)
 		if n == 0 {
 			return s.jobList(ctx, "", r.Name+": there is nothing new to do.")
 		}
-		return s.render(view{Title: "Queued", Go: "index.html"})
+		return s.started(before)
 	case "ruleup":
 		s.q.rules.up(id)
 	case "rulegone":
@@ -430,6 +433,8 @@ func (s *site) checkFolderJob(ctx context.Context, r *Rule, sure bool, on int) [
 		for _, src := range sources {
 			if !s.writable(src) {
 				bad = append(bad, "the plugin may not write to "+src)
+			} else if s.q.seeding(src) {
+				bad = append(bad, src+" is in the downloads folder, where a torrent client may still be seeding, so its files are not replaced; choose Save to a folder")
 			}
 		}
 		if !sure {
@@ -477,7 +482,7 @@ const ruleTmpl = `{{define "rule"}}{{$manual := eq .R.Type "manual"}}<form id="r
 <label>Output<select name="output">{{template "options" .Outputs}}</select></label>
 <div class="all group" id="dest"><b>Output folder</b><input type="hidden" name="dest" value="{{.R.Dest}}"><span id="destname" class="note"></span>
 <span class="actions"><button type="button" id="choosedest">Choose folder</button><button type="button" id="cleardest">Clear</button></span></div>
-<label class="check all" id="sure"><input type="checkbox" name="sure"{{if .R.Replace}} checked{{end}}> Replace the originals<span>Each is deleted once its new file has passed its checks. This cannot be undone.</span></label>
+<label class="check all" id="sure"><input type="checkbox" name="sure"{{if .R.Replace}} checked{{end}}> Replace the originals<span>Each is {{.Originals}}</span></label>
 </fieldset>
 <fieldset id="when"><legend>When</legend>
 {{if $manual}}<p class="all note">A manual job starts when you press Run now, and works only in the hours ticked.</p>{{else}}<p class="all note" data-watch="downloads">New downloads are taken as they arrive, so hours do not apply to them.</p>

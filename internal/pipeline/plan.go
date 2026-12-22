@@ -33,12 +33,19 @@ type Plan struct {
 	ExtSubs []ExtSubOut   `json:"extSubs,omitempty"`
 	ExtKeep []ExternalSub `json:"extKeep,omitempty"`
 	ExtDrop []ExternalSub `json:"extDrop,omitempty"` // neither embedded nor kept
-	Attach  []int         `json:"attach"`            // source stream indexes of fonts to keep
-	Notes   []string      `json:"notes,omitempty"`
+	Attach  []int         `json:"attach"`            // source stream indexes of fonts and picture attachments to keep
+	Covers  []Cover       `json:"covers,omitempty"`
+	// Chapters are the chapter names that change.
+	Chapters []Rename `json:"chapters,omitempty"`
+	// Explicit marks a plan whose tracks a person chose (see ChooseTracks): their
+	// order, names, languages and flags are written exactly as given.
+	Explicit bool     `json:"explicit,omitempty"`
+	Notes    []string `json:"notes,omitempty"`
 }
 
 // VideoPlan is what happens to the video stream.
 type VideoPlan struct {
+	Untagged bool `json:"untagged,omitempty"` // the source names no language for it
 	SrcIndex int  `json:"srcIndex"`
 	Encode   bool `json:"encode"` // false means copy
 	// Untouched says the profile does not process video at all.
@@ -78,6 +85,10 @@ type AudioOut struct {
 	Layout   string `json:"layout,omitempty"`
 	Channels int    `json:"channels"`
 	Codec    string `json:"codec"`
+	// Set by a person in an explicit plan: the name to write (nil keeps it, ""
+	// removes it) and the disposition flags to keep besides default.
+	SetTitle *string  `json:"setTitle,omitempty"`
+	Flags    []string `json:"flags,omitempty"`
 	// What an encoded track becomes.
 	OutLayout   string `json:"outLayout,omitempty"` // 7.1 | 5.1 | stereo | mono
 	OutChannels int    `json:"outChannels,omitempty"`
@@ -94,7 +105,10 @@ type SubOut struct {
 	Default  bool   `json:"default"`
 	Forced   bool   `json:"forced"`
 	Lang     string `json:"lang,omitempty"`
-	SDH      bool   `json:"sdh,omitempty"`
+	// Set by a person in an explicit plan, as in AudioOut.
+	SetTitle *string  `json:"setTitle,omitempty"`
+	Flags    []string `json:"flags,omitempty"`
+	SDH      bool     `json:"sdh,omitempty"`
 }
 
 func lang(s ffmpeg.Stream) string {
@@ -169,7 +183,7 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 	}
 	mp4 := p.Video.Container == "mp4"
 	if p.Video.Copy {
-		plan.Video = VideoPlan{SrcIndex: v.Index, Codec: v.Codec, Container: p.Video.Container, Untouched: true}
+		plan.Video = VideoPlan{SrcIndex: v.Index, Untagged: v.Untagged, Codec: v.Codec, Container: p.Video.Container, Untouched: true}
 	} else if reason := planVideo(&plan, info, p); reason != "" {
 		return skip(reason)
 	}
@@ -225,7 +239,7 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 	plan.ExtDrop = leftOut(ext, p, plan.ExtSubs, plan.ExtKeep)
 	defaultSubtitle(plan.Subs, plan.ExtSubs, allSubs, p.Subtitles)
 
-	// Attachments: keep fonts (ASS subtitles need them), drop cover images.
+	// Attachments: keep fonts (ASS subtitles need them) and cover pictures.
 	droppedAttach := 0
 	for _, s := range info.Streams {
 		if s.Type != "attachment" {
@@ -235,16 +249,23 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 			droppedAttach++
 			continue
 		}
-		if strings.Contains(s.MimeType, "font") || s.Codec == "ttf" || s.Codec == "otf" {
+		if strings.Contains(s.MimeType, "font") || strings.HasPrefix(s.MimeType, "image/") || s.Codec == "ttf" || s.Codec == "otf" {
 			plan.Attach = append(plan.Attach, s.Index)
 		} else {
 			droppedAttach++
 		}
 	}
 
+	var lost int
+	plan.Covers, lost = covers(info, mp4)
+	droppedAttach += lost
+
+	renamed := tidyTracks(info, p, &plan)
+	plan.Chapters = tidyChapters(info, p)
+
 	// A copy that would change nothing is not worth doing.
 	if !plan.Video.Encode && audioUnchanged(plan.Audio, allAudio) && containerIs(info.Container, p.Video.Container) && len(plan.Subs) == len(allSubs) && !subsConverted(plan.Subs) && droppedAttach == 0 && len(plan.ExtSubs) == 0 && (len(plan.ExtDrop) == 0 || !p.Subtitles.LeaveOutCounts) &&
-		!defaultsChanged(plan, allAudio, allSubs) {
+		!renamed && len(plan.Chapters) == 0 && !defaultsChanged(plan, allAudio, allSubs) {
 		return skip(SkipNothingToDo)
 	}
 	return plan
@@ -260,7 +281,7 @@ func planVideo(plan *Plan, info *ffmpeg.Info, p config.Profile) string {
 
 	// Video.
 	enc, _ := config.EncoderByID(p.Video.Encoder)
-	plan.Video = VideoPlan{SrcIndex: v.Index, Encode: true, Codec: enc.Codec, Container: p.Video.Container, Rate: rateText(p.Video, enc)}
+	plan.Video = VideoPlan{SrcIndex: v.Index, Untagged: v.Untagged, Encode: true, Codec: enc.Codec, Container: p.Video.Container, Rate: rateText(p.Video, enc)}
 	if v.Codec == enc.Codec {
 		if p.Video.HEVCSource == "skip" {
 			return SkipHEVCSource
@@ -405,8 +426,10 @@ func codecLabel(codec string) string {
 		return "H.264"
 	case config.CodecAV1:
 		return "AV1"
+	case config.CodecHEVC, "":
+		return "HEVC"
 	}
-	return "HEVC"
+	return strings.ToUpper(codec)
 }
 
 // profileFor is the -profile:v value for a codec: none for AV1 (the encoder works it out).
@@ -498,6 +521,9 @@ func (p Plan) Describe() []string {
 	}
 	if n := len(p.ExtKeep); n > 0 {
 		out = append(out, fmt.Sprintf("external subtitles: keep %d as files beside the result", n))
+	}
+	if n := len(p.Chapters); n > 0 {
+		out = append(out, fmt.Sprintf("chapters: put %d name(s) in English", n))
 	}
 	if n := len(p.ExtDrop); n > 0 {
 		out = append(out, fmt.Sprintf("external subtitles: %d not carried over", n))

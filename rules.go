@@ -423,6 +423,7 @@ func (q *jobs) runRule(x Rule, retry bool) int {
 	p := q.profileFor(x.Profile)
 	q.rules.change(x.ID, func(r *Rule) { r.LastRun = time.Now() })
 	queued := 0
+	shelf := q.shelf()
 	for _, source := range q.sources(x) {
 		for _, f := range videosWhere(source, p.types(), func(path string) bool {
 			if x.Dest != "" && x.Dest != source && within(x.Dest, path) {
@@ -439,6 +440,13 @@ func (q *jobs) runRule(x Rule, retry bool) int {
 			// A folder keeps its own layout under the output folder.
 			if rel, err := filepath.Rel(source, filepath.Dir(f)); !x.Replace && err == nil && filepath.IsLocal(rel) {
 				dest = filepath.Join(x.Dest, rel)
+			}
+			if x.Replace {
+				if why, no := shelf.refusedNow(f); no {
+					q.addRefused(q.use(&Job{Title: filepath.Base(f), Src: f, Replace: true,
+						Rule: x.ID, RuleName: x.Name}, p), why)
+					continue
+				}
 			}
 			if q.addRuleFile(f, p, x, dest) {
 				queued++

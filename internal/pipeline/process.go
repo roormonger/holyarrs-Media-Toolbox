@@ -26,6 +26,10 @@ type Request struct {
 	Opt     Options
 	// Listed, when set, are the only files beside the source that count as its subtitles.
 	Listed []string
+	// Plan, when set, decides what the output holds instead of the profile's
+	// rules, for tracks a person chose. External subtitle files are then left
+	// to the caller.
+	Plan func(*ffmpeg.Info) (Plan, error)
 	// OnProgress reports the overall fraction done (0..1) and the current stage.
 	OnProgress func(frac float64, stage string)
 	// OnRate reports how fast the encode runs: frames a second, and times real time.
@@ -144,13 +148,19 @@ func Process(ctx context.Context, tools *ffmpeg.Tools, req Request) (Result, err
 	req.log(store.LevelInfo, "probe", "%s", describeSource(info))
 
 	var ext []ExternalSub
-	if req.Profile.Subtitles.External != "ignore" {
+	if req.Plan == nil && req.Profile.Subtitles.External != "ignore" {
 		ext = Externals(req.Src, req.Listed)
 		if len(ext) > 0 {
 			req.log(store.LevelInfo, "probe", "%d external subtitle file(s) found next to it", len(ext))
 		}
 	}
-	plan := MakePlanWith(info, req.Profile, ext)
+	var plan Plan
+	if req.Plan == nil {
+		plan = MakePlanWith(info, req.Profile, ext)
+	} else if plan, err = req.Plan(info); err != nil {
+		req.log(store.LevelError, "plan", "%v", err)
+		return res, err
+	}
 	if v := info.MainVideo(); v != nil && !plan.Skip && plan.Video.Encode && req.Profile.Video.CropBars && info.Duration > 0 {
 		req.progress(0, "detecting black bars")
 		if c, ok := tools.DetectCrop(ctx, req.Src, info.Duration, v.Width, v.Height); ok {
@@ -211,6 +221,12 @@ func Process(ctx context.Context, tools *ffmpeg.Tools, req Request) (Result, err
 		req.log(store.LevelInfo, "encode", "%s", l)
 	}
 	encodeFrac := 0.92 // the encode fills this much of the bar, verification the rest
+	removeCovers, err := extractCovers(ctx, tools, req.Src, req.JobDir, &plan)
+	defer removeCovers()
+	if err != nil {
+		req.log(store.LevelError, "encode", "%v", err)
+		return fail(err)
+	}
 	run := func(hw bool) error {
 		opt := req.Opt
 		opt.HWDecode = hw

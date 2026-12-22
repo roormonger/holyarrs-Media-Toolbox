@@ -118,6 +118,7 @@ After a new build, copy the two files again and reload the plugin.
 - The stereo track setting is on by default, so most surround-only files are processed even when their video is fine.
 - Music and imports of 100 or more files are left as they are. HolyArrs unpacks RAR releases before the plugin looks at them.
 - Dolby Vision files are left alone.
+- A file you replace by hand or with a folder job is moved to `.transcode-trash/<date>/` at the top of the folder you gave the plugin, and deleted after 14 days. The plugin settings change how long, and 0 deletes it at once. The Trash tab lists them by show, with their size and the days they have left. It puts back one file or a whole show, and deletes one or a whole show at once.
 - Replacing a file keeps its name, so a name may still say x264 after the video became H.265. Refresh the title in HolyArrs if it shows old details. A replaced file that is hardlinked to a download saves no space until the download is removed.
 - HolyArrs stops waiting after 48 hours and imports the original.
 
@@ -130,3 +131,36 @@ They make short clips with the machine's ffmpeg.
 ## License
 
 AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. A build also carries jellyfin-ffmpeg (GPL) and glibc and GCC libraries (LGPL, GPL with the runtime exception), which keep their own licenses; the module's `SOURCES.md` links their source code.
+
+## A title's More menu
+
+On a movie or show, **More → Media Transcoder** lists its files. Reorder, remove, rename and re-tag
+audio and subtitle tracks, and choose whether to transcode. A show is listed by season, and one change
+can be applied to many episodes at once, with a preview. The result is checked before it replaces the
+file, and the original goes to the trash. Protected files and look-only Library folders are never
+changed, and files in the downloads folder are not replaced.
+
+## Blocked imports
+
+The **Blocked imports** tab (also a sidebar page) lists downloads HolyArrs did not import because of
+their audio language. For each one you can reorder, remove, rename and re-tag audio and subtitle
+tracks, set default and forced, and choose whether to transcode: **No transcode** copies every stream,
+a profile re-makes the picture (audio and subtitles stay the ones you chose). The result is checked and
+imported into your Library; the download is never changed, and a file it replaces goes to HolyArrs'
+Recently deleted. It needs the title's Library folder among the plugin's folders.
+
+
+## Track and chapter names
+
+Two settings, both "Leave as is" by default:
+
+- **Track names: Tidy up** turns a name in another language, such as
+  `Inglés DD+ 5.1`, into `English DD+ 5.1`. A name that is not fully
+  understood stays.
+- **Chapter names: Tidy up** turns numbered chapters in another language, such
+  as `Capítulo 01`, into `Chapter 1`. Real chapter titles stay.
+
+They apply to imports, jobs, Blocked imports and a title's page. The editors
+also have a **Tidy names** button, whatever the setting, which turns into
+**Undo tidy**. Otherwise chapters are
+carried over as they are, unless the profile removes them.

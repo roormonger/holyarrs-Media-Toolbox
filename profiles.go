@@ -133,6 +133,7 @@ func (f Profile) config() (config.Profile, error) {
 	v.CropBars, v.Deinterlace = f.CropBars, f.Deinterlace
 	v.TenBitSDR = f.TenBitSDR && enc.TenBit
 	v.Copy = f.CopyVideo
+	v.Container = cmp.Or(f.Container, "mkv")
 	p.Video = v
 	switch {
 	case !slices.Contains([]string{"copy", "skip"}, v.HEVCSource):
@@ -172,6 +173,7 @@ func (f Profile) config() (config.Profile, error) {
 		return p, errors.New("choose what happens to external subtitle files")
 	}
 	p.Tidy.FixTimestamps, p.Tidy.DropChapters = f.FixTimestamps, f.DropChapters
+	p.Tidy.TrackNames, p.Tidy.ChapterNames = tidying.tracks, tidying.chapters
 	p.Verify.FullDecode = f.Verify
 	p.Verify.IfLarger = cmp.Or(f.IfLarger, "original")
 	p.Verify.LargerLimit = f.LargerLimit

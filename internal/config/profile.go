@@ -136,6 +136,10 @@ type Subtitles struct {
 type Tidy struct {
 	FixTimestamps bool `json:"fixTimestamps"` // regenerate broken timestamps while reading
 	DropChapters  bool `json:"dropChapters"`
+	// The plugin's own settings, not a profile's: put names in another
+	// language into English.
+	TrackNames   bool `json:"-"`
+	ChapterNames bool `json:"-"`
 }
 
 // Stereo is the extra stereo track setting that profiles had before the audio track list

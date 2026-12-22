@@ -46,6 +46,10 @@ func verify(ctx context.Context, tools *ffmpeg.Tools, src *ffmpeg.Info, srcSize 
 		return fmt.Errorf("the result has %d subtitle tracks instead of %d", len(os_), len(plan.Subs)+len(plan.ExtSubs))
 	}
 
+	if got, want := pictures(oi), len(plan.Covers); got < want {
+		return fmt.Errorf("the result has %d cover pictures instead of %d", got, want)
+	}
+
 	// Video.
 	ov := oi.MainVideo()
 	if ov.Codec != plan.Video.Codec {
@@ -87,7 +91,7 @@ func verify(ctx context.Context, tools *ffmpeg.Tools, src *ffmpeg.Info, srcSize 
 	}
 
 	// Decode.
-	return decodeCheck(ctx, tools, out, oi.Duration, p.Verify.FullDecode, useCUDA(p, opt) && !plan.Video.Untouched, progress)
+	return decodeCheck(ctx, tools, out, oi.Duration, p.Verify.FullDecode, plan.Video.Encode && useCUDA(p, opt), progress)
 }
 
 // cleanupOnly says the profile processes neither video nor audio.

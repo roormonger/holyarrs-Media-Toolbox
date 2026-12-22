@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"maps"
@@ -15,9 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
-
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/pipeline"
+	"sync/atomic"
 )
 
 // A plugin page cannot send forms or call the plugin from a script, so every
@@ -37,9 +36,22 @@ type site struct {
 
 	mu    sync.Mutex
 	paths []string // page names carry an index into this
+	// probes are the files the blocked page has read.
+	probes map[string]probed
 	// drafts are job forms left to choose a folder, by number, oldest first.
 	drafts map[int]map[string]string
 	draftN int
+	index  index // names for the search on "Run a file now"
+
+	restoring sync.Mutex // one original put back at a time
+	bulk      bulk       // a folder being put back, under mu
+	bulkWait  sync.WaitGroup
+
+	// blocked is how many imports wait for a fix, for the tab; titled is the
+	// count in the titles HolyArrs has, under countMu.
+	blocked atomic.Int32
+	countMu sync.Mutex
+	titled  int
 }
 
 // draftMax is how many forms waiting on a folder are kept.
@@ -100,12 +112,21 @@ type link struct {
 	Text, Href, Note string
 	Button           bool   // an action, not a folder to open
 	Kind             string // a button's look: primary, destructive or plain
+	Icon             string // of a row: folder or video
 }
 
 type view struct {
-	Tab     string // dash, jobs or profiles
+	Tab     string // dash, jobs, trash, profiles or blocked
 	Dash    *dashboard
 	Editor  *editor
+	Blocked *blockedView
+	Count   int // blocked imports, for the tab
+	Edit    *tracksView
+	Home    bool // the title page opened without a title
+	Detail  *jobDetail
+	Run     *runView
+	Bin     *trashView
+	Find    bool // the search box
 	Error   string
 	Cards   []card
 	Form    *form
@@ -140,7 +161,7 @@ func (v view) pick(want func(link) bool) []link {
 }
 
 func isBack(l link) bool {
-	return l.Href == back.Href || l.Href == jobsBack.Href || l.Href == profilesBack.Href || strings.HasPrefix(l.Href, "srcback-")
+	return !l.Button && (l.Href == back.Href || l.Href == jobsBack.Href || l.Text == "Up" || strings.HasPrefix(l.Text, "Back to ") || l.Href == profilesBack.Href || strings.HasPrefix(l.Href, "srcback-"))
 }
 
 // tone is the colour of a job state's chip.
@@ -162,6 +183,10 @@ var pageTmpl = template.Must(template.New("p").Funcs(template.FuncMap{
 	"style":   func() template.CSS { return pageStyle },
 	"tone":    tone,
 	"percent": func(f float64) int { return int(f * 100) },
+	"life":    func() int { return pageLife },
+	"fxrow":   fxrow,
+	"fxcard":  fxcard,
+	"kinds":   func() []string { return []string{"audio", "subs"} },
 }).Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -171,35 +196,41 @@ history.scrollRestoration = 'manual'
 const top0 = Number(location.hash.slice(1).split('.')[1]) || 0
 addEventListener('DOMContentLoaded', () => scrollTo(0, top0))
 // An open dropdown holds the reload off, so it is not shut while being read.
+// The trash's file lists don't: they must show how putting back is going.
 const reload = () => {
-	if (document.querySelector('details[open]')) return setTimeout(reload, 1000)
+	if (window.expired) return
+	if (document.querySelector('details[open]:not(.bin-files)')) return setTimeout(reload, 1000)
 	location.replace('#' + (window.slideAt || 0) + '.' + Math.round(scrollY))
 	location.reload()
 }
 setTimeout(reload, {{.Refresh}} * 1000)
 </script>{{end}}
 <script>
-// HolyArrs gives light or dark in the address and in a message. The frame's name keeps it between our pages.
-(function () {
-	const named = () => window.name[0] === '{' // HolyArrs' own theme, which its script reads from here
+// HolyArrs gives light or dark in the address and in a message. The frame's name keeps it between our pages,
+// in the object HolyArrs puts its own theme in (which its script reads from here).
+const named = () => { try { const o = JSON.parse(window.name); if (o && typeof o === 'object') return o } catch (e) {} return window.name ? { theme: window.name } : {} }
+;(function () {
 	const set = (t) => {
 		if (t !== 'light' && t !== 'dark') return
 		document.documentElement.dataset.theme = t
-		if (!named()) window.name = t
+		const kept = named()
+		if (!kept.holyarrsTheme) { kept.theme = t; window.name = JSON.stringify(kept) }
 	}
-	set(new URLSearchParams(location.search).get('theme') || (named() ? '' : window.name))
+	set(new URLSearchParams(location.search).get('theme') || named().theme)
 	addEventListener('message', (e) => { if (e.source === parent) set(e.data?.theme) })
 })()
+{{template "expiry" life}}
 </script>
 <style>{{style}}</style>
 <main{{if .Dash}} class="broad"{{end}}>
-{{if .Tab}}<nav class="seg"><a href="index.html"{{if eq .Tab "dash"}} class="on" aria-current="page"{{end}}>Dashboard</a><a href="jobs.html"{{if eq .Tab "jobs"}} class="on" aria-current="page"{{end}}>Jobs</a><a href="profiles.html"{{if eq .Tab "profiles"}} class="on" aria-current="page"{{end}}>Profiles</a></nav>{{end}}
+{{if .Tab}}<nav class="seg"><a href="index.html"{{if eq .Tab "dash"}} class="on" aria-current="page"{{end}}>Dashboard</a><a href="jobs.html"{{if eq .Tab "jobs"}} class="on" aria-current="page"{{end}}>Jobs</a><a href="profiles.html"{{if eq .Tab "profiles"}} class="on" aria-current="page"{{end}}>Profiles</a><a href="blocked.html"{{if eq .Tab "blocked"}} class="on" aria-current="page"{{end}}>Blocked imports{{if .Count}} ({{.Count}}){{end}}</a><a href="trash.html"{{if eq .Tab "trash"}} class="on" aria-current="page"{{end}}>Trash</a></nav>{{end}}
 {{range .Back}}<div><a class="back" href="{{.Href}}">{{.Text}}</a></div>{{end}}
 <h1>{{.Title}}</h1>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{range .Lines}}<p>{{.}}</p>{{end}}
 {{with .Actions}}<div class="actions">{{range .}}<a class="btn {{.Kind}}" href="{{.Href}}">{{.Text}}</a>{{if .Note}}<span class="note">{{.Note}}</span>{{end}}{{end}}</div>{{end}}
-{{with .Rows}}<div class="card list">{{range .}}<a href="{{.Href}}">{{.Text}}<span class="note">{{.Note}}</span></a>{{end}}</div>{{end}}
+{{if .Find}}{{template "find"}}{{end}}
+{{with .Rows}}<div class="card list">{{range .}}<a{{with .Icon}} class="{{.}}"{{end}} href="{{.Href}}">{{.Text}}<span class="note">{{.Note}}</span></a>{{end}}</div>{{end}}
 {{range .Cards}}<div class="card">
 <div class="card-head"><strong>{{.Title}}</strong>{{if .Tag}}<span class="chip ok">{{.Tag}}</span>{{end}}</div>
 <p class="note">{{.Text}}</p>
@@ -207,16 +238,22 @@ setTimeout(reload, {{.Refresh}} * 1000)
 </div>{{end}}
 {{with .Form}}{{template "form" .}}{{end}}
 {{with .Editor}}{{template "rule" .}}{{end}}
-{{with .Dash}}{{template "dash" .}}{{end}}
+{{with .Bin}}{{template "bin" .}}{{end}}{{with .Blocked}}{{template "blocked" .}}{{end}}{{with .Edit}}{{template "edit" .}}{{end}}{{if .Home}}{{template "titlehome"}}{{end}}
+{{with .Run}}{{template "run" .}}{{end}}{{with .Dash}}{{template "dash" .}}{{end}}{{with .Detail}}{{template "detail" .}}{{end}}
 {{if .Log}}<div class="card"><pre>{{range .Log}}{{.}}
 {{end}}</pre></div>{{end}}
 </main>
-` + formTmpl + ruleTmpl + dashTmpl))
+<script>
+// The search a file was opened from, for the way back to it.
+if (location.hash.startsWith('#q=')) document.querySelectorAll('a.back[href="roots.html"]').forEach((a) => { a.hash = location.hash })
+</script>
+` + formTmpl + ruleTmpl + dashTmpl + blockedTmpl + fxShared + titleTmpl + showTmpl + findTmpl + detailTmpl + runTmpl + trashTmpl + expiryScript))
 
 func (s *site) render(v view) (int, []byte) {
 	if v.Tab == "" && v.Go == "" {
 		v.Tab = "dash"
 	}
+	v.Count = int(s.blocked.Load())
 	var b bytes.Buffer
 	if err := pageTmpl.Execute(&b, v); err != nil {
 		return http.StatusInternalServerError, nil
@@ -232,6 +269,41 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		return s.poster(name)
 	}
 	if script, ok := strings.CutSuffix(name, ".js"); ok {
+		if request, ok := strings.CutPrefix(script, "fix/"); ok {
+			return s.fixRequest(ctx, request)
+		}
+		if request, ok := strings.CutPrefix(script, "tx/"); ok {
+			return s.editRequest(ctx, request)
+		}
+		if request, ok := strings.CutPrefix(script, "ep/"); ok {
+			return s.episodeRequest(ctx, request)
+		}
+		if request, ok := strings.CutPrefix(script, "peek/"); ok {
+			return s.peekRequest(ctx, request)
+		}
+		if request, ok := strings.CutPrefix(script, "bulk/"); ok {
+			return s.bulkRequest(ctx, request)
+		}
+		if id, ok := strings.CutPrefix(script, "stopedits-"); ok {
+			n, err := strconv.ParseInt(id, 10, 64)
+			if err != nil {
+				return http.StatusNotFound, nil
+			}
+			return s.stopEdits(n)
+		}
+		if id, ok := strings.CutPrefix(script, "edits-"); ok {
+			n, err := strconv.ParseInt(id, 10, 64)
+			if err != nil {
+				return http.StatusNotFound, nil
+			}
+			return editScript(s.editStates(n))
+		}
+		if query, ok := strings.CutPrefix(script, "find/"); ok {
+			return s.findRequest(query)
+		}
+		if script == "blocked" {
+			return fixScript(s.fixStates())
+		}
 		if script == "live" {
 			return s.live("")
 		}
@@ -268,7 +340,7 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		}
 		return s.path(parts[i])
 	}
-	gone := view{Title: "That page has ended", Links: []link{back}}
+	gone := view{Tab: "jobs", Title: "That page has ended", Links: []link{jobsBack}}
 
 	// pick, confirm, replace, dest and save name the file and the profile.
 	profile := func() (Profile, bool) {
@@ -285,6 +357,97 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 	switch parts[0] {
 	case "profiles":
 		return s.profileList("")
+	case "blocked":
+		// blocked-<title> shows that title's downloads alone.
+		if len(parts) == 2 {
+			id, err := strconv.ParseInt(parts[1], 10, 64)
+			if err != nil {
+				break
+			}
+			return s.blockedPage(ctx, id)
+		}
+		return s.blockedPage(ctx, 0)
+	case "title":
+		if len(parts) == 1 {
+			return s.render(view{Title: "Media Transcoder", Tab: "jobs", Home: true})
+		}
+		if id, err := strconv.ParseInt(parts[1], 10, 64); err == nil && len(parts) == 2 {
+			return s.titlePage(ctx, id, nil, "")
+		}
+	case "tracks": // tracks-<title>-<file>.<file>…
+		if len(parts) != 3 {
+			break
+		}
+		id, err := strconv.ParseInt(parts[1], 10, 64)
+		var files []int64
+		for _, f := range strings.Split(parts[2], ".") {
+			n, e := strconv.ParseInt(f, 10, 64)
+			files, err = append(files, n), errors.Join(err, e)
+		}
+		if err != nil || len(files) > editMax {
+			break
+		}
+		return s.titlePage(ctx, id, files, "")
+	case "trash":
+		return s.trashPage("", "")
+	case "trashdrop", "trashgroupdrop", "trashgroupback":
+		if len(parts) == 2 {
+			return s.trashAction(parts[0], parts[1], "")
+		}
+	case "trashdropyes", "trashgroupdropyes", "trashgroupbackyes":
+		if len(parts) == 3 {
+			return s.trashAction(strings.TrimSuffix(parts[0], "yes"), parts[1], parts[2])
+		}
+	case "untrash", "untrashyes": // untrash-<file>-<title>[-<what was seen>]
+		if len(parts) != 3 && len(parts) != 4 || (parts[0] == "untrash") != (len(parts) == 3) {
+			break
+		}
+		title, err := strconv.ParseInt(parts[2], 10, 64)
+		if err != nil {
+			break
+		}
+		yes := ""
+		if len(parts) == 4 {
+			yes = parts[3]
+		}
+		return s.untrashPage(ctx, parts[1], title, yes)
+	case "restore":
+		if len(parts) != 2 {
+			break
+		}
+		id, err := strconv.Atoi(parts[1])
+		if err != nil {
+			break
+		}
+		title, err := s.restore(ctx, id)
+		if title == 0 {
+			break
+		}
+		if err != nil {
+			return s.titlePage(ctx, title, nil, err.Error())
+		}
+		return s.render(view{Title: "Put back", Go: fmt.Sprintf("title-%d.html", title)})
+	case "canceledit":
+		if len(parts) != 3 {
+			break
+		}
+		id, err := strconv.Atoi(parts[1])
+		title, e := strconv.Atoi(parts[2])
+		if err != nil || e != nil {
+			break
+		}
+		s.q.stop(id)
+		return s.render(view{Title: "Cancelled", Go: fmt.Sprintf("title-%d.html", title)})
+	case "cancelfix":
+		if len(parts) != 2 {
+			break
+		}
+		id, err := strconv.Atoi(parts[1])
+		if err != nil {
+			break
+		}
+		s.q.stop(id)
+		return s.render(view{Title: "Cancelled", Go: "blocked.html"})
 	case "edit", "use", "remove", "removeyes":
 		if len(parts) != 2 {
 			break
@@ -325,9 +488,29 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 	case "clear":
 		s.q.forget(0)
 		return s.render(view{Title: "Cleared", Go: "index.html"})
-	case "job", "cancel":
-		if len(parts) != 2 {
+	case "started":
+		if len(parts) != 3 {
 			break
+		}
+		from, err := strconv.Atoi(parts[1])
+		to, e := strconv.Atoi(parts[2])
+		if err != nil || e != nil {
+			break
+		}
+		return s.startedPage(from, to)
+	case "job", "cancel":
+		// job-N is from the Dashboard; job-N-from-to from a run's progress.
+		if len(parts) != 2 && len(parts) != 4 {
+			break
+		}
+		home, tab := back, ""
+		if len(parts) == 4 {
+			from, err := strconv.Atoi(parts[2])
+			to, e := strconv.Atoi(parts[3])
+			if err != nil || e != nil {
+				break
+			}
+			home, tab = link{Text: "Back to the run", Href: fmt.Sprintf("started-%d-%d.html", from, to)}, "jobs"
 		}
 		id, err := strconv.Atoi(parts[1])
 		if err != nil {
@@ -335,11 +518,11 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		}
 		if parts[0] == "cancel" {
 			s.q.stop(id)
-			return s.render(view{Title: "Cancelled", Go: "index.html"})
+			return s.render(view{Title: "Cancelled", Go: home.Href})
 		}
 		for _, j := range s.q.snapshot() {
 			if j.ID == id {
-				v := view{Title: j.Title, Lines: []string{j.State + ": " + j.Message}, Links: []link{back}, Log: j.Log}
+				v := view{Tab: tab, Title: "Job log", Links: []link{home}, Detail: s.detail(ctx, j, s.q.snapshot())}
 				if j.active() {
 					v.Refresh = 3
 				}
@@ -378,9 +561,9 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		}
 		return s.folderPage(n, saving, dir)
 	case "roots":
-		v := view{Title: "Choose what to process", Links: []link{back}}
+		v := view{Tab: "jobs", Title: "Run a file now", Find: true, Links: []link{jobsBack}}
 		for _, r := range s.roots {
-			v.Links = append(v.Links, link{Text: r.Path, Href: fmt.Sprintf("dir-%d.html", s.id(r.Path)), Note: r.Name})
+			v.Links = append(v.Links, link{Text: r.Path, Href: fmt.Sprintf("dir-%d.html", s.id(r.Path)), Note: r.Name, Icon: "folder"})
 		}
 		return s.render(v)
 	case "dir":
@@ -405,11 +588,11 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		if !ok || !ok2 || !s.writable(src) {
 			return s.render(gone)
 		}
-		return s.render(view{
-			Title: "Replace the original?",
-			Lines: []string{src, "Profile: " + chosen.Name, "The original is deleted once the new file has passed its checks. This cannot be undone."},
-			Links: []link{{Text: "Start: replace the original", Href: fmt.Sprintf("replace-%s-%d.html", parts[1], chosen.ID), Button: true, Kind: "destructive"}, back},
-		})
+		run := s.runFile(ctx, src, chosen, videosIn(src, chosen.types()))
+		run.Warn = []string{"The original is " + s.q.originalsNote()}
+		run.Actions = []link{{Text: "Start: replace the original", Href: fmt.Sprintf("replace-%s-%d.html", parts[1], chosen.ID), Kind: "destructive"}}
+		return s.render(view{Tab: "jobs", Title: "Replace the original?", Run: run,
+			Links: []link{{Text: "Back to the file", Href: fmt.Sprintf("pick-%s-%d.html", parts[1], chosen.ID)}}})
 	case "replace":
 		src, ok := arg(1)
 		chosen, ok2 := profile()
@@ -424,11 +607,11 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 			return s.render(gone)
 		}
 		at := fmt.Sprintf("%s-%d", parts[1], chosen.ID)
-		v := view{Title: "Save the result where?", Lines: []string{src, "Profile: " + chosen.Name}}
+		v := view{Tab: "jobs", Title: "Save the result where?", Lines: []string{"A new copy of " + filepath.Base(src) + " is made with the profile " + chosen.Name + ". The original stays as it is."}}
 		if len(parts) == 3 {
 			for _, r := range s.roots {
 				if r.Write {
-					v.Links = append(v.Links, link{Text: r.Path, Href: fmt.Sprintf("dest-%s-%d.html", at, s.id(r.Path)), Note: r.Name})
+					v.Links = append(v.Links, link{Text: r.Path, Href: fmt.Sprintf("dest-%s-%d.html", at, s.id(r.Path)), Note: r.Name, Icon: "folder"})
 				}
 			}
 			if len(v.Links) == 0 {
@@ -439,11 +622,11 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 			v.Links = append(v.Links, link{Text: "Start: save in this folder", Href: fmt.Sprintf("save-%s-%s.html", at, parts[3]), Button: true, Kind: "primary"})
 			for _, e := range entries(dir) {
 				if e.IsDir() {
-					v.Links = append(v.Links, link{Text: e.Name() + "/", Href: fmt.Sprintf("dest-%s-%d.html", at, s.id(filepath.Join(dir, e.Name())))})
+					v.Links = append(v.Links, link{Text: e.Name() + "/", Href: fmt.Sprintf("dest-%s-%d.html", at, s.id(filepath.Join(dir, e.Name()))), Icon: "folder"})
 				}
 			}
 		}
-		v.Links = append(v.Links, back)
+		v.Links = append(v.Links, link{Text: "Back to the file", Href: fmt.Sprintf("pick-%s.html", at)})
 		return s.render(v)
 	case "save":
 		src, ok := arg(1)
@@ -533,16 +716,20 @@ func entries(dir string) []os.DirEntry {
 
 func (s *site) dir(dir string) (int, []byte) {
 	id := s.id(dir)
-	v := view{Title: filepath.Base(dir), Lines: []string{dir}, Links: []link{back,
+	up := link{Text: "Back to the folders", Href: "roots.html"}
+	if parent := filepath.Dir(dir); s.granted(parent) {
+		up = link{Text: "Up", Href: fmt.Sprintf("dir-%d.html", s.id(parent))}
+	}
+	v := view{Tab: "jobs", Title: filepath.Base(dir), Lines: []string{dir}, Links: []link{up,
 		{Text: "Process this whole folder", Href: fmt.Sprintf("pick-%d.html", id), Button: true, Kind: "primary"}}}
 	shown := 0
 	for _, e := range entries(dir) {
 		p := filepath.Join(dir, e.Name())
 		switch {
 		case e.IsDir():
-			v.Links = append(v.Links, link{Text: e.Name() + "/", Href: fmt.Sprintf("dir-%d.html", s.id(p))})
+			v.Links = append(v.Links, link{Text: e.Name() + "/", Href: fmt.Sprintf("dir-%d.html", s.id(p)), Icon: "folder"})
 		case isVideo(p):
-			v.Links = append(v.Links, link{Text: e.Name(), Href: fmt.Sprintf("pick-%d.html", s.id(p)), Note: sizeOf(p)})
+			v.Links = append(v.Links, link{Text: e.Name(), Href: fmt.Sprintf("pick-%d.html", s.id(p)), Note: sizeOf(p), Icon: "video"})
 		default:
 			continue
 		}
@@ -559,7 +746,7 @@ func sizeOf(path string) string {
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("%.1f GB", float64(st.Size())/1e9)
+	return bytesText(st.Size())
 }
 
 // folderMax is how many files one folder job takes.
@@ -605,58 +792,49 @@ func videosWhere(path string, types []string, keep func(string) bool) []string {
 func (s *site) pick(ctx context.Context, src string, chosen Profile) (int, []byte) {
 	id := s.id(src)
 	videos := videosIn(src, chosen.types())
-	v := view{Title: filepath.Base(src), Lines: []string{src, "Profile: " + chosen.Name}}
-	cfg, cfgErr := chosen.config()
+	v := view{Tab: "jobs", Title: "Run a file"}
+	home := link{Text: "Back to Run a file", Href: "roots.html"}
+	_, cfgErr := chosen.config()
 	if cfgErr != nil {
 		v.Error = "This profile cannot be used: " + cfgErr.Error()
 	}
-	switch {
-	case len(videos) == 0:
-		v.Lines = append(v.Lines, "No files of the profile's types here.")
-		v.Links = []link{back}
+	if len(videos) == 0 {
+		v.Title, v.Lines = filepath.Base(src), []string{src, "No files of the profile's types here."}
+		v.Links = []link{home}
 		return s.render(v)
-	case len(videos) == 1 && videos[0] == src:
-		probe, cancel := context.WithTimeout(ctx, 8*time.Second)
-		defer cancel()
-		info, err := s.q.tools.Probe(probe, src)
-		if err != nil {
-			v.Lines = append(v.Lines, "Could not read this file: "+err.Error())
-		} else if cfgErr == nil {
-			var ext []pipeline.ExternalSub
-			if cfg.Subtitles.External != "ignore" {
-				ext = pipeline.FindExternalSubs(src)
-			}
-			if plan := pipeline.MakePlanWith(info, pipeline.ForSource(cfg, src), ext); plan.Skip {
-				v.Lines = append(v.Lines, "Nothing to do: "+pipeline.SkipText(plan.SkipReason))
-			} else {
-				v.Lines = append(v.Lines, plan.Describe()...)
-			}
-		}
-	default:
-		v.Lines = append(v.Lines, fmt.Sprintf("%d video files. Each is checked, and those needing nothing are left alone.", len(videos)))
 	}
-	all, _ := s.q.profiles.all()
-	if len(all) > 1 {
+	v.Run = s.runFile(ctx, src, chosen, videos)
+	if all, _ := s.q.profiles.all(); len(all) > 1 {
 		for _, p := range all {
-			if p.ID != chosen.ID {
-				v.Links = append(v.Links, link{Text: "Use profile " + p.Name, Href: fmt.Sprintf("pick-%d-%d.html", id, p.ID)})
-			}
+			v.Run.Profiles = append(v.Run.Profiles, profileChoice{Name: p.Name, Href: fmt.Sprintf("pick-%d-%d.html", id, p.ID), On: p.ID == chosen.ID})
 		}
 	}
 	if cfgErr == nil {
-		if s.writable(src) {
-			v.Links = append(v.Links, link{Text: "Replace the original", Href: fmt.Sprintf("confirm-%d-%d.html", id, chosen.ID), Button: true, Kind: "destructive"})
+		why, no := s.q.shelf().refusedNow(src)
+		if no {
+			v.Run.Warn = append(v.Run.Warn, string(why))
 		}
-		v.Links = append(v.Links, link{Text: "Save to a folder", Href: fmt.Sprintf("dest-%d-%d.html", id, chosen.ID), Button: true, Kind: "primary"})
+		if s.writable(src) && !no {
+			v.Run.Actions = append(v.Run.Actions, link{Text: "Replace the original", Href: fmt.Sprintf("confirm-%d-%d.html", id, chosen.ID), Kind: "destructive"})
+		}
+		v.Run.Actions = append(v.Run.Actions, link{Text: "Save to a folder", Href: fmt.Sprintf("dest-%d-%d.html", id, chosen.ID), Kind: "primary"})
 	}
-	v.Links = append(v.Links, back)
+	v.Links = []link{home}
 	return s.render(v)
 }
 
 // start queues the job and leaves the page, so a reload cannot queue it again.
 func (s *site) start(src string, p Profile, replace bool, dest string) (int, []byte) {
+	before := s.q.lastJob()
+	shelf := s.q.shelf()
 	for _, f := range videosIn(src, p.types()) {
+		if replace {
+			if why, no := shelf.refusedNow(f); no {
+				s.q.addRefused(s.q.use(&Job{Title: filepath.Base(f), Src: f, Replace: true}, p), why)
+				continue
+			}
+		}
 		s.q.addManual(f, p, replace, dest)
 	}
-	return s.render(view{Title: "Queued", Go: "index.html"})
+	return s.started(before)
 }

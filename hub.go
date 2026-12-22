@@ -48,6 +48,8 @@ type libraryFolder struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
 	Path  string `json:"path"`
+	// LookOnly folders are never changed.
+	LookOnly bool `json:"look_only"`
 }
 
 type titleView struct {
@@ -62,6 +64,7 @@ type titleView struct {
 		Label      string `json:"label"`
 		Folder     int64  `json:"library_folder_id"`
 		FolderPath string `json:"folder_path"`
+		LookOnly   bool   `json:"look_only"`
 	} `json:"versions"`
 }
 
@@ -165,9 +168,49 @@ func (h *hub) file(ctx context.Context, src string) *info {
 		}
 	}
 	if best.ID == 0 {
-		return nil
+		var ok bool
+		if best, ok = h.byFiles(ctx, src, titles); !ok {
+			return nil
+		}
 	}
 	return h.describe(ctx, best)
+}
+
+// byFiles finds a Library file's title where HolyArrs names no folders to a
+// plugin: of the titles whose name is in the file's path, the one that lists
+// the file.
+func (h *hub) byFiles(ctx context.Context, src string, titles []titleView) (titleView, bool) {
+	folders, err := h.folders(ctx)
+	if err != nil {
+		return titleView{}, false
+	}
+	for _, folder := range folders {
+		if folder.Path == "" || !within(folder.Path, src) {
+			continue
+		}
+		rel, err := filepath.Rel(folder.Path, src)
+		if err != nil {
+			continue
+		}
+		at := " " + plainName(rel) + " "
+		var named []titleView
+		for _, t := range titles {
+			if name := plainName(t.Name); name != "" && strings.Contains(at, " "+name+" ") {
+				named = append(named, t)
+			}
+		}
+		// The longest name first, and only a few are asked.
+		slices.SortStableFunc(named, func(a, b titleView) int { return len(b.Name) - len(a.Name) })
+		for _, t := range named[:min(len(named), 5)] {
+			files, _, err := h.copies(ctx, t.ID)
+			if err == nil && slices.ContainsFunc(files, func(f libFile) bool {
+				return filepath.Join(folder.Path, filepath.FromSlash(f.RelativePath)) == filepath.Clean(src)
+			}) {
+				return t, true
+			}
+		}
+	}
+	return titleView{}, false
 }
 
 func (h *hub) describe(ctx context.Context, t titleView) *info {

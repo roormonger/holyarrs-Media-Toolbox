@@ -31,10 +31,14 @@ type Stream struct {
 	Forced         bool    `json:"forced,omitempty"`
 	MimeType       string  `json:"mimeType,omitempty"` // attachments: font/ttf, image/jpeg, ...
 	CoverArt       bool    `json:"coverArt,omitempty"` // a picture stored as a video stream
+	Filename       string  `json:"filename,omitempty"` // attachments and cover pictures
+	Untagged       bool    `json:"untagged,omitempty"` // the file names no language for it
 	DolbyVision    bool    `json:"dolbyVision,omitempty"`
 	Interlaced     bool    `json:"interlaced,omitempty"`
 	Comment        bool    `json:"comment,omitempty"` // flagged as a commentary track
 	FPS            float64 `json:"fps,omitempty"`     // video: average frames per second
+	// Flags are the other disposition flags set on the track, by ffmpeg's names.
+	Flags []string `json:"flags,omitempty"`
 }
 
 // Info is what ffprobe found in a file.
@@ -44,6 +48,7 @@ type Info struct {
 	Size      int64    `json:"size"`
 	BitRate   int64    `json:"bitRate"`
 	Streams   []Stream `json:"streams"`
+	Chapters  []string `json:"chapters,omitempty"` // their names, in order
 }
 
 // MainVideo returns the real video stream (not cover art), or nil.
@@ -99,6 +104,9 @@ type rawProbe struct {
 			Type string `json:"side_data_type"`
 		} `json:"side_data_list"`
 	} `json:"streams"`
+	Chapters []struct {
+		Tags map[string]string `json:"tags"`
+	} `json:"chapters"`
 	Format struct {
 		FormatName string `json:"format_name"`
 		Duration   string `json:"duration"`
@@ -118,21 +126,31 @@ func ParseProbe(data []byte) (*Info, error) {
 	info.Size, _ = strconv.ParseInt(r.Format.Size, 10, 64)
 	info.BitRate, _ = strconv.ParseInt(r.Format.BitRate, 10, 64)
 
+	for _, c := range r.Chapters {
+		info.Chapters = append(info.Chapters, c.Tags["title"])
+	}
+
 	for _, rs := range r.Streams {
 		s := Stream{
 			Index: rs.Index, Type: rs.CodecType, Codec: rs.CodecName, Profile: rs.Profile,
 			Width: rs.Width, Height: rs.Height, PixFmt: rs.PixFmt,
-			ColorTransfer: rs.ColorTransfer, ColorPrimaries: rs.ColorPrimaries, ColorSpace: rs.ColorSpace,
+			ColorTransfer: colorTag(rs.ColorTransfer), ColorPrimaries: colorTag(rs.ColorPrimaries), ColorSpace: colorTag(rs.ColorSpace),
 			Channels: rs.Channels, Layout: rs.ChannelLayout,
 			Lang: strings.ToLower(rs.Tags["language"]), Title: rs.Tags["title"],
 			Default:    rs.Disposition["default"] == 1,
 			Forced:     rs.Disposition["forced"] == 1,
 			MimeType:   strings.ToLower(rs.Tags["mimetype"]),
+			Filename:   rs.Tags["filename"],
 			CoverArt:   rs.Disposition["attached_pic"] == 1,
 			Comment:    rs.Disposition["comment"] == 1,
 			Interlaced: oneOfStr(rs.FieldOrder, "tt", "bb", "tb", "bt"),
 		}
 		s.BitRate, _ = strconv.ParseInt(rs.BitRate, 10, 64)
+		for _, flag := range []string{"dub", "original", "comment", "lyrics", "karaoke", "hearing_impaired", "visual_impaired"} {
+			if rs.Disposition[flag] == 1 {
+				s.Flags = append(s.Flags, flag)
+			}
+		}
 		s.FPS = parseRate(rs.AvgFrameRate)
 		if s.Type == "video" {
 			s.BitDepth = bitDepth(rs.BitsPerRaw, rs.PixFmt)
@@ -166,11 +184,60 @@ func bitDepth(raw, pixFmt string) int {
 func (t *Tools) Probe(ctx context.Context, path string) (*Info, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	out, err := run(ctx, t.FFprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path)
+	out, err := run(ctx, t.FFprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-show_chapters", path)
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe could not read the file: %w", err)
 	}
-	return ParseProbe(out)
+	info, err := ParseProbe(out)
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(info.Container, "matroska") {
+		markUntagged(info, path)
+	}
+	if v := info.MainVideo(); v != nil && v.ColorTransfer == "" {
+		t.frameColor(ctx, path, v)
+	}
+	return info, nil
+}
+
+// frameColor fills in the colour tags the stream does not name from its first frame.
+// Some ffprobe builds leave the transfer of an HDR stream "unknown" though every frame
+// carries it, and without it HDR would be encoded as SDR. A file whose frame cannot be
+// read keeps what the stream said.
+func (t *Tools) frameColor(ctx context.Context, path string, v *Stream) {
+	out, err := run(ctx, t.FFprobe, "-v", "error", "-print_format", "json", "-select_streams", strconv.Itoa(v.Index),
+		"-show_frames", "-read_intervals", "%+#1", path)
+	if err != nil {
+		return
+	}
+	var r struct {
+		Frames []struct {
+			ColorTransfer  string `json:"color_transfer"`
+			ColorPrimaries string `json:"color_primaries"`
+			ColorSpace     string `json:"color_space"`
+		} `json:"frames"`
+	}
+	if json.Unmarshal(out, &r) != nil || len(r.Frames) == 0 {
+		return
+	}
+	f := r.Frames[0]
+	fill := func(have *string, got string) {
+		if *have == "" {
+			*have = colorTag(got)
+		}
+	}
+	fill(&v.ColorTransfer, f.ColorTransfer)
+	fill(&v.ColorPrimaries, f.ColorPrimaries)
+	fill(&v.ColorSpace, f.ColorSpace)
+}
+
+// colorTag reads ffprobe's colour names, where "unknown" means none.
+func colorTag(v string) string {
+	if v == "unknown" {
+		return ""
+	}
+	return v
 }
 
 func oneOfStr(v string, allowed ...string) bool {

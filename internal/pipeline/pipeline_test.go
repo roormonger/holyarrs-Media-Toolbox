@@ -93,8 +93,8 @@ func TestPlanSDRWithStereoTrack(t *testing.T) {
 	if len(pl.Subs) != 1 || pl.Subs[0].SrcIndex != 4 {
 		t.Fatalf("subs: %+v", pl.Subs)
 	}
-	if len(pl.Attach) != 1 || pl.Attach[0] != 6 {
-		t.Fatalf("only the font is kept: %+v", pl.Attach)
+	if len(pl.Attach) != 2 || pl.Attach[0] != 6 {
+		t.Fatalf("the font and the picture are kept: %+v", pl.Attach)
 	}
 }
 

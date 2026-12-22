@@ -1,7 +1,7 @@
 {
   "id": "transcode",
   "name": "Media Transcoder",
-  "version": "0.9.15",
+  "version": "0.10.0",
   "author": "roormonger",
   "description": "Re-encodes video and tidies audio and subtitle tracks, on import or by hand.",
   "icon_file": "icon.png",
@@ -11,7 +11,9 @@
     "Install it and give it your download folder, plus any folders you want to work on.",
     "Set up a profile: the video, audio and subtitle choices.",
     "Add an auto job for new downloads, or a manual job to run on a folder yourself.",
-    "Follow progress on its Dashboard."
+    "Follow progress on its Dashboard.",
+    "Blocked imports lists downloads stopped over audio languages: correct the tracks, choose whether to transcode, then press Fix.",
+    "On a movie or show, choose More, then Media Transcoder, to change its tracks or transcode it."
   ],
   "developers": ["roormonger"],
   "repo": "https://github.com/roormonger/holyarrs-Media-Transcoder",
@@ -31,13 +33,16 @@
       {"name": "folder 6", "mode": "read_write", "why": "Media or output."},
       {"name": "folder 7", "mode": "read_write", "why": "Media or output."}
     ],
-    "actions": ["pages.add", "system.gpu", "sources.import-check", "sources.import-replace", "library.read", "library.artwork.read", "downloads.read", "files.folders.read"]
+    "actions": ["pages.add", "system.gpu", "sources.import-check", "sources.import-replace", "library.read", "library.change", "library.artwork.read", "downloads.read", "downloads.decisions.read", "files.folders.read", "files.import.change"]
   },
   "resources": { "memory_mib": 4096, "cpus": 4, "processes": 1024 },
   "settings": [
     {"key": "on_failure", "label": "If a download cannot be processed", "type": "select", "default": "import the original", "options": ["import the original", "hold for review"]},
     {"key": "at_once", "label": "Files processed at once", "type": "number", "default": 1},
     {"key": "keep_jobs", "label": "Finished jobs to keep in the list", "type": "number", "default": 200},
+    {"key": "keep_originals", "label": "Keep replaced originals for (days)", "type": "number", "default": 14, "help": "They wait in .transcode-trash at the top of their folder. 0 deletes them at once."},
+    {"key": "track_names", "label": "Track names", "type": "select", "default": "Leave as is", "options": ["Leave as is", "Tidy up"], "help": "Tidy up: a name in another language, such as Inglés DD+ 5.1, becomes English DD+ 5.1. Names it does not fully understand stay."},
+    {"key": "chapter_names", "label": "Chapter names", "type": "select", "default": "Leave as is", "options": ["Leave as is", "Tidy up"], "help": "Tidy up: numbered chapters in another language, such as Capítulo 01, become Chapter 1. Real chapter titles stay."},
     {"key": "log_steps", "label": "Write every step to the plugin log", "type": "toggle", "default": false, "help": "Off: only problems and results."}
   ]
 }

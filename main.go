@@ -152,6 +152,7 @@ func main() {
 		log.Fatal("run this inside HolyArrs")
 	}
 	set := readSettings(os.Getenv)
+	set.use()
 	byName, roots := folders(os.Getenv)
 	if byName[downloadsFolder] == "" {
 		log.Fatal("give the plugin its downloads folder on the Plugins page")
@@ -177,12 +178,15 @@ func main() {
 		log.Printf("check %q: %s %s", in.Title, a.Answer, a.Reason)
 		return a, nil
 	})
-	declare := func() error {
-		_, _, err := c.call(ctx, http.MethodPut, pagesHook,
-			[]map[string]any{{"id": "jobs", "title": "Media Transcoder", "file": "index.html",
-				"sidebar": map[string]string{"section": "activity"}}})
-		return err
+	recount := make(chan struct{}, 1)
+	q.fixed = func() {
+		select {
+		case recount <- struct{}{}:
+		default: // one is already asked for
+		}
 	}
+	go s.counting(ctx, recount)
+	declare := func() error { return s.declare(ctx) }
 	go c.serve(ctx, pagesHook, declare, func(raw json.RawMessage) (any, error) {
 		var in struct {
 			Path string `json:"path"`

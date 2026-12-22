@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +28,24 @@ type Media struct {
 	BitRate   int64    `json:"bit_rate"`
 	Subtitles int      `json:"subtitles"`
 	Audio     []string `json:"audio"`
+	// Tracks are the audio and subtitle tracks, for comparing before and after.
+	Tracks []Track `json:"tracks,omitempty"`
+}
+
+// Track is one audio or subtitle track.
+type Track struct {
+	Kind   string `json:"kind"` // Audio or Subtitles
+	Lang   string `json:"lang"`
+	Format string `json:"format"` // codec, and channels for audio
+	Name   string `json:"name,omitempty"`
+}
+
+func (t Track) String() string {
+	s := t.Lang + " " + t.Format
+	if t.Name != "" {
+		s += " “" + t.Name + "”"
+	}
+	return s
 }
 
 // FileResult is what became of one re-made video.
@@ -38,6 +57,7 @@ type FileResult struct {
 	AudioRemoved int    `json:"audio_removed"`
 	SubsRemoved  int    `json:"subs_removed"`
 	Seconds      int    `json:"seconds"`
+	Chapters     int    `json:"chapters,omitempty"` // chapter names changed
 }
 
 func describe(file string, size int64, in *ffmpeg.Info) Media {
@@ -52,6 +72,8 @@ func describe(file string, size int64, in *ffmpeg.Info) Media {
 			m.Video = strings.ToUpper(s.Codec) + " " + resolution(s.Width, s.Height)
 		case s.Type == "subtitle":
 			m.Subtitles++
+			m.Tracks = append(m.Tracks, Track{Kind: "Subtitles", Lang: strings.ToUpper(cmp.Or(s.Lang, "und")),
+				Format: strings.ToUpper(s.Codec), Name: s.Title})
 		case s.Type == "audio":
 			channels := map[int]string{1: "1.0", 2: "2.0", 6: "5.1", 8: "7.1"}[s.Channels]
 			if channels == "" {
@@ -66,6 +88,8 @@ func describe(file string, size int64, in *ffmpeg.Info) Media {
 				line += fmt.Sprintf(" %d kb/s", s.BitRate/1000)
 			}
 			m.Audio = append(m.Audio, line)
+			m.Tracks = append(m.Tracks, Track{Kind: "Audio", Lang: strings.ToUpper(lang),
+				Format: strings.ToUpper(s.Codec) + " " + channels, Name: s.Title})
 		}
 	}
 	return m
@@ -90,7 +114,7 @@ func resolution(w, h int) string {
 func result(src string, res pipeline.Result) FileResult {
 	return FileResult{Name: filepath.Base(src), Out: res.OutName,
 		Before: describe(src, res.SrcSize, res.SrcInfo), After: describe(res.OutName, res.OutSize, res.OutInfo),
-		AudioRemoved: res.AudioRemoved, SubsRemoved: res.SubsRemoved}
+		AudioRemoved: res.AudioRemoved, SubsRemoved: res.SubsRemoved, Chapters: len(res.Plan.Chapters)}
 }
 
 // Recent is one transcode on the dashboard's front card.

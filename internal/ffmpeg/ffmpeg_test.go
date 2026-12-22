@@ -2,7 +2,10 @@ package ffmpeg
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -104,5 +107,55 @@ func TestExplainNamesTheCause(t *testing.T) {
 	}
 	if got := Explain("just an error\n"); got != "just an error" {
 		t.Fatalf("plain: %q", got)
+	}
+}
+
+// TestHelperFFprobe stands in for ffprobe in TestProbeReadsColourFromFrame.
+func TestHelperFFprobe(*testing.T) {
+	out, ok := os.LookupEnv("FAKE_FFPROBE")
+	if !ok {
+		return
+	}
+	fmt.Print(out)
+	os.Exit(0)
+}
+
+func TestProbeReadsColourFromFrame(t *testing.T) {
+	const (
+		unnamed = `{"streams":[{"index":0,"codec_type":"video","codec_name":"hevc","pix_fmt":"yuv420p10le",
+			"color_space":"bt2020nc","color_transfer":"unknown","color_primaries":"unknown"}]}`
+		named = `{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","color_transfer":"bt709"}]}`
+		frame = `{"frames":[{"color_space":"bt2020nc","color_transfer":"smpte2084","color_primaries":"bt2020"}]}`
+	)
+	orig := Command
+	defer func() { Command = orig }()
+	for _, c := range []struct {
+		name, stream, frame, transfer, primaries string
+		calls                                    int
+	}{
+		{"the frame names what the stream does not", unnamed, frame, "smpte2084", "bt2020", 2},
+		{"neither names it", unnamed, `{"frames":[{"color_transfer":"unknown"}]}`, "", "", 2},
+		{"no frame could be read", unnamed, `{}`, "", "", 2},
+		{"the stream names it", named, frame, "bt709", "", 1},
+	} {
+		calls := 0
+		Command = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+			calls++
+			out := c.stream
+			if slices.Contains(args, "-show_frames") {
+				out = c.frame
+			}
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestHelperFFprobe$")
+			cmd.Env = append(os.Environ(), "FAKE_FFPROBE="+out)
+			return cmd
+		}
+		info, err := (&Tools{FFprobe: "ffprobe"}).Probe(context.Background(), "film.mkv")
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		v := info.MainVideo()
+		if v.ColorTransfer != c.transfer || v.ColorPrimaries != c.primaries || calls != c.calls {
+			t.Errorf("%s: transfer %q, primaries %q after %d calls", c.name, v.ColorTransfer, v.ColorPrimaries, calls)
+		}
 	}
 }

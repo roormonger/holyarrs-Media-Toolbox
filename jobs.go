@@ -103,6 +103,13 @@ type Job struct {
 	Src     string `json:"src,omitempty"`
 	Replace bool   `json:"replace,omitempty"`
 	DestDir string `json:"dest_dir,omitempty"`
+	// Refused marks a file left alone because it may not be replaced.
+	Refused bool `json:"refused,omitempty"`
+
+	// Fix, when set, makes this the fix of a blocked import, from Src.
+	Fix *fixJob `json:"fix,omitempty"`
+	// Edit, when set, makes this a rewrite of a Library file from its title.
+	Edit *editJob `json:"edit,omitempty"`
 
 	// Profile is a copy, so editing or removing a profile leaves queued work
 	// as it was. Folder names the granted folder the working files go in.
@@ -163,6 +170,8 @@ type jobs struct {
 	rules *rules
 	stats *stats
 	hub   *hub // nil without HolyArrs to ask
+	// fixed is told when a blocked import's fix ends.
+	fixed func()
 }
 
 // downloadsFolder is the one folder the plugin must have. Its working files
@@ -458,6 +467,10 @@ func (q *jobs) process(ctx context.Context, j *Job) {
 	// A manual job notes the file as it was, so a repeat leaves it alone.
 	before := signature(j.Src)
 	switch {
+	case j.Edit != nil:
+		state, message, err = q.processEdit(ctx, j)
+	case j.Fix != nil:
+		state, message, err = q.processFix(ctx, j)
 	case j.Parent != 0:
 		state, message, err = q.processPart(ctx, j)
 	case j.download():
@@ -488,6 +501,9 @@ func (q *jobs) process(ctx context.Context, j *Job) {
 	}
 	q.save()
 	q.noteDone(j, before)
+	if j.Fix != nil && q.fixed != nil {
+		q.fixed()
+	}
 }
 
 // dropSiblings cancels the videos of a pack still waiting once one has failed
@@ -506,7 +522,8 @@ func (q *jobs) dropSiblings(j *Job) {
 
 // noteDone records on the manual job that a file has been worked on.
 func (q *jobs) noteDone(j *Job, before string) {
-	if j.Rule == 0 || j.Src == "" || j.active() {
+	// A file passed by is looked at again: what stands in the way may change.
+	if j.Rule == 0 || j.Src == "" || j.active() || j.Refused {
 		return
 	}
 	outcome := "ok"
@@ -541,6 +558,11 @@ func (q *jobs) choices(j *Job) Profile {
 // encode runs one file through the profile, reporting into j. part and parts
 // place this file in the job's progress bar.
 func (q *jobs) encode(ctx context.Context, j *Job, src string, part, parts int) (pipeline.Result, error) {
+	return q.encodeWith(ctx, j, src, part, parts, q.choices(j), nil)
+}
+
+// encodeWith is encode with the profile given, and optionally a plan of its own.
+func (q *jobs) encodeWith(ctx context.Context, j *Job, src string, part, parts int, choices Profile, plan func(*ffmpeg.Info) (pipeline.Plan, error)) (pipeline.Result, error) {
 	name := filepath.Base(src)
 	note := func(level, stage, msg string) {
 		q.mu.Lock()
@@ -556,7 +578,6 @@ func (q *jobs) encode(ctx context.Context, j *Job, src string, part, parts int) 
 	q.mu.Lock()
 	j.Current, j.FPS, j.Speed = name, 0, 0
 	q.mu.Unlock()
-	choices := q.choices(j)
 	profile, err := choices.config()
 	if err != nil {
 		return pipeline.Result{}, fmt.Errorf("profile %s: %w", choices.Name, err)
@@ -583,6 +604,7 @@ func (q *jobs) encode(ctx context.Context, j *Job, src string, part, parts int) 
 		Src:     src,
 		JobDir:  filepath.Join(q.work(j), workDir, "tmp", fmt.Sprint(j.ID), fmt.Sprint(part)),
 		Profile: profile,
+		Plan:    plan,
 		Opt:     pipeline.Options{HWDecode: true},
 		Log:     note,
 		OnRate: func(fps, speed float64) {
@@ -853,6 +875,25 @@ func stemOf(rel string) string { return strings.TrimSuffix(rel, filepath.Ext(rel
 
 func (q *jobs) processFile(ctx context.Context, j *Job) (string, string, error) {
 	start := time.Now()
+	// allowed asks whether the file may be replaced, and marks the job when it
+	// may not.
+	allowed := func() (string, error) {
+		if !j.Replace {
+			return "", nil
+		}
+		err := q.shelf().mayReplaceFile(ctx, j.Src)
+		var why refused
+		if errors.As(err, &why) {
+			q.mu.Lock()
+			j.Refused = true
+			q.mu.Unlock()
+			return string(why), nil
+		}
+		return "", err
+	}
+	if why, err := allowed(); why != "" || err != nil {
+		return stateSkipped, why, err
+	}
 	res, err := q.encode(ctx, j, j.Src, 0, 1)
 	if err != nil {
 		return "", "", err
@@ -880,10 +921,31 @@ func (q *jobs) processFile(ctx context.Context, j *Job) (string, string, error) 
 		// The name stays, so HolyArrs keeps knowing the file; only the file
 		// type can change.
 		to := filepath.Join(filepath.Dir(j.Src), stemOf(filepath.Base(j.Src))+filepath.Ext(res.OutName))
+		if to != j.Src && exists(to) {
+			return "", "", fmt.Errorf("%s is already there; the original was not replaced", to)
+		}
+		// It may have been protected while the new file was being made.
+		if why, err := allowed(); why != "" || err != nil {
+			return stateSkipped, why, err
+		}
+		kept := ""
+		if q.set.KeepDays > 0 {
+			var err error
+			if kept, err = keepOriginal(ctx, q.trashRoot(j.Src), j.Src, time.Now()); err != nil {
+				return "", "", fmt.Errorf("could not keep the original, so it was not replaced: %w", err)
+			}
+		}
 		if err := replaceFile(res.TempPath, j.Src, to); err != nil {
+			if kept != "" && exists(j.Src) {
+				_ = os.Remove(kept)
+			}
 			return "", "", err
 		}
+		noteKept(kept, j.Src, to)
 		keep()
+		if kept != "" {
+			return stateDone, "replaced " + to + ", original kept at " + kept, nil
+		}
 		return stateDone, "replaced " + to, nil
 	}
 	to := filepath.Join(j.DestDir, res.OutName)
@@ -1072,6 +1134,7 @@ func (q *jobs) waiting() bool {
 
 // sweep removes replacements HolyArrs has taken or has no more use for.
 func (q *jobs) sweep(now time.Time) {
+	q.emptyTrash(now)
 	var ended func(int64) bool
 	if q.hub != nil && q.waiting() {
 		ended = q.hub.ended(context.Background())
