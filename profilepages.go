@@ -51,6 +51,7 @@ type form struct {
 	SubLanguages   string
 	SubKeepAll     bool
 	SubDefaults    []option
+	Externals      []option
 	SubDefaultLang string
 	Types          string
 	Tracks         []config.AudioTrack
@@ -97,14 +98,15 @@ const formTmpl = `{{define "form"}}<form id="profile" onsubmit="return false">
 </fieldset>
 <fieldset><legend>Subtitles</legend>
 <label>Languages to keep<input type="text" name="sub_languages" value="{{.SubLanguages}}"><span>Three letter codes with commas; und is untagged.</span></label>
-<label>Tracks<select name="subtitles">{{template "options" .Subs}}</select></label>
+<label>Embedded subtitles<select name="subtitles">{{template "options" .Subs}}</select><span>Tracks inside the video.</span></label>
+<label>External subtitle files<select name="external_subtitles">{{template "options" .Externals}}</select><span>Files beside the video. Yours are never deleted.</span></label>
 <label class="check"><input type="checkbox" name="sub_keep_all"{{if .SubKeepAll}} checked{{end}}> If no track matches, keep all</label>
 <label>On by default<select name="sub_default">{{template "options" .SubDefaults}}</select><span>Players turn it on by themselves.</span></label>
 <label id="sub-lang">Default language<input type="text" name="sub_default_language" maxlength="3" value="{{.SubDefaultLang}}"><span>Such as eng.</span></label>
 </fieldset>
 <fieldset><legend>Files</legend>
 <label>File types to process<input type="text" name="file_types" value="{{.Types}}"><span>Other files are left alone.</span></label>
-<label>Container<select name="container">{{template "options" .Formats}}</select><span>mp4 holds text subtitles only.</span></label>
+<label>Container<select name="container">{{template "options" .Formats}}</select><span>mp4 holds text subtitles only. Same as source keeps mkv and mp4; others become mkv.</span></label>
 </fieldset>
 <fieldset><legend>Output and safety</legend>
 <label>Check finished files<select name="verify">{{template "options" .Checks}}</select></label>
@@ -284,13 +286,14 @@ func (s *site) form(p Profile) *form {
 		f.HDR = choose(hdr, "tonemap", "Tone-map to SDR")
 	}
 	f.Curves = choose(cmp.Or(p.Tonemapper, "hable"), "hable", "Hable (filmic)", "mobius", "Mobius (keeps colours)", "reinhard", "Reinhard (soft)")
-	f.Formats = choose(p.Container, "mkv", "MKV (Matroska)", "mp4", "MP4")
+	f.Formats = choose(p.Container, "mkv", "MKV (Matroska)", "mp4", "MP4", "source", "Same as source")
 	f.Subs = choose(p.Subtitles, "keep", "Keep", "text_only", "Keep text subtitles only", "none", "Remove")
 	f.Checks = choose(p.Verify, "full", "Decode the whole result", "sample", "Decode parts of it", "off", "No decoding")
 	f.Larger = choose(cmp.Or(p.IfLarger, "original"), "original", "Use the original file instead", "keep", "Keep the result", "fail", "Treat it as a failed job")
 	keep, onlyMatching, def, defLang := p.subtitleChoices()
 	f.SubLanguages, f.SubKeepAll, f.SubDefaultLang = keep, !onlyMatching, defLang
 	f.SubDefaults = choose(def, "off", "Nothing", "forced", "Forced only", "full", "Full subtitles")
+	f.Externals = choose(cmp.Or(p.ExternalSubs, "all"), "all", "Keep all", "languages", "Keep my languages", "embed", "Embed into the video", "none", "Keep none")
 	f.Types = cmp.Or(p.FileTypes, usualTypes)
 	f.Tracks = p.tracks()
 	return f
@@ -343,7 +346,11 @@ func summary(p Profile) string {
 		audio = "audio copied, "
 	}
 	subs, _, _, _ := p.subtitleChoices()
-	return fmt.Sprintf("%s, %s%s, keeps %s audio and %s subtitles. Works in %s.", video, audio, p.Container, p.Languages, subs, p.Folder)
+	container := p.Container
+	if container == "source" {
+		container = "same container as the source"
+	}
+	return fmt.Sprintf("%s, %s%s, keeps %s audio and %s subtitles. Works in %s.", video, audio, container, p.Languages, subs, p.Folder)
 }
 
 var profilesBack = link{Text: "Back to profiles", Href: "profiles.html"}
@@ -409,6 +416,7 @@ func (s *site) store(packed string) (int, []byte) {
 		CopyVideo: v["process_video"] == "false", CopyAudio: v["process_audio"] == "false", DefaultAudio: strings.TrimSpace(v["default_audio"]),
 		SubLanguages: strings.TrimSpace(v["sub_languages"]), SubOnlyMatching: v["sub_keep_all"] == "false",
 		SubDefault: v["sub_default"], SubDefaultLang: strings.TrimSpace(v["sub_default_language"]),
+		ExternalSubs:   strings.TrimPrefix(v["external_subtitles"], "all"),
 		KeepOtherAudio: v["keep_other_audio"] == "true", DropCommentary: v["drop_commentary"] == "true", Tracks: []config.AudioTrack{}}
 	if text := v["tracks"]; text != "" && json.Unmarshal([]byte(text), &p.Tracks) != nil {
 		bad = append(bad, "the audio tracks could not be read")

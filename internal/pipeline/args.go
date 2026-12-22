@@ -205,7 +205,12 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 			a = append(a, "-metadata:s:s:"+idx, "title="+x.Title)
 		}
 		disp := "0"
-		if x.Forced {
+		switch {
+		case x.Default && x.Forced:
+			disp = "default+forced"
+		case x.Default:
+			disp = "default"
+		case x.Forced:
 			disp = "forced"
 		}
 		a = append(a, "-disposition:s:"+idx, disp)

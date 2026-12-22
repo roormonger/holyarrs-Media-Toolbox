@@ -97,3 +97,86 @@ func tracks(t *testing.T, path string) {
 		t.Fatalf("%v: %s", err, out)
 	}
 }
+
+const line = "1\n00:00:00,000 --> 00:00:01,000\nhello\n"
+
+// cleanupWith is a cleaning profile that does this with the subtitle files.
+func cleanupWith(t *testing.T, r *rig, external string) Profile {
+	t.Helper()
+	p := quick()
+	p.CopyVideo, p.CopyAudio, p.Verify, p.Container = true, true, "full", "source"
+	p.Languages, p.SubLanguages, p.ExternalSubs = "eng,jpn,fre", "eng", external
+	if err := r.q.profiles.put(p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// film makes a video that needs nothing but has an English and a French subtitle file.
+func film(t *testing.T, dir string) checkJob {
+	t.Helper()
+	sample(t, filepath.Join(dir, "Film.mkv"), "libx264")
+	write(t, filepath.Join(dir, "Film.en.srt"), line)
+	write(t, filepath.Join(dir, "Film.fr.srt"), line)
+	return ask(6, "downloads", "Film.mkv", "Film.en.srt", "Film.fr.srt")
+}
+
+func TestExternalSubtitlesOfADownload(t *testing.T) {
+	for _, mode := range []string{"languages", "embed", "none"} {
+		r := newRig(t, nil)
+		cleanupWith(t, r, mode)
+		dir := r.folders["downloads"]
+		in := film(t, dir)
+		if a := r.q.check(context.Background(), in); a.Answer != "wait" {
+			t.Fatalf("%s: %+v %+v", mode, a, r.q.snapshot())
+		}
+		r.work(t)
+		a := r.q.check(context.Background(), in)
+		if a.Answer != "replace" {
+			t.Fatalf("%s: %+v: %+v", mode, a, r.q.snapshot()[0])
+		}
+		out := filepath.Join(dir, a.Path)
+		if exists(filepath.Join(out, "Film.fr.srt")) || exists(filepath.Join(out, "Film.en.srt")) != (mode == "languages") {
+			t.Errorf("%s: wrong files carried over", mode)
+		}
+		got, err := r.q.tools.Probe(context.Background(), filepath.Join(out, "Film.mkv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[string]int{"languages": 0, "embed": 1}[mode]; len(got.Subtitles()) != want {
+			t.Errorf("%s: %+v", mode, got.Subtitles())
+		}
+		if !exists(filepath.Join(dir, "Film.fr.srt")) {
+			t.Error("the download was touched")
+		}
+	}
+}
+
+func TestExternalSubtitlesByHand(t *testing.T) {
+	r := newRig(t, nil)
+	p := cleanupWith(t, r, "languages")
+	p.Languages = "eng,jpn"
+	dir := r.folders["folder 1"]
+	tracks(t, filepath.Join(dir, "Film.mkv"))
+	write(t, filepath.Join(dir, "Film.srt"), line)
+	write(t, filepath.Join(dir, "Film.en.srt"), line)
+	write(t, filepath.Join(dir, "Film.fr.srt"), line)
+	p.SubLanguages = "eng,und"
+
+	r.q.addManual(filepath.Join(dir, "Film.mkv"), p, false, r.folders["folder 2"])
+	r.work(t)
+	out := r.folders["folder 2"]
+	for name, want := range map[string]bool{"Film.mkv": true, "Film.srt": true, "Film.en.srt": true, "Film.fr.srt": false} {
+		if exists(filepath.Join(out, name)) != want {
+			t.Errorf("saved %s: %v, %+v", name, !want, r.q.snapshot()[0])
+		}
+	}
+
+	r.q.addManual(filepath.Join(dir, "Film.mkv"), p, true, "")
+	r.work(t)
+	for _, name := range []string{"Film.mkv", "Film.srt", "Film.en.srt", "Film.fr.srt"} {
+		if !exists(filepath.Join(dir, name)) {
+			t.Errorf("replacing deleted %s", name)
+		}
+	}
+}

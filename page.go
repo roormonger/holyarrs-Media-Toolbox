@@ -622,7 +622,11 @@ func (s *site) pick(ctx context.Context, src string, chosen Profile) (int, []byt
 		if err != nil {
 			v.Lines = append(v.Lines, "Could not read this file: "+err.Error())
 		} else if cfgErr == nil {
-			if plan := pipeline.MakePlan(info, cfg); plan.Skip {
+			var ext []pipeline.ExternalSub
+			if cfg.Subtitles.External != "ignore" {
+				ext = pipeline.FindExternalSubs(src)
+			}
+			if plan := pipeline.MakePlanWith(info, pipeline.ForSource(cfg, src), ext); plan.Skip {
 				v.Lines = append(v.Lines, "Nothing to do: "+pipeline.SkipText(plan.SkipReason))
 			} else {
 				v.Lines = append(v.Lines, plan.Describe()...)

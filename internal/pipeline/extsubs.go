@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -28,6 +29,7 @@ type ExtSubOut struct {
 	Path    string `json:"path"`
 	Lang    string `json:"lang"`
 	Forced  bool   `json:"forced"`
+	Default bool   `json:"default,omitempty"`
 	Title   string `json:"title,omitempty"`
 	Convert string `json:"convert"` // the codec to write it as: srt, ass or mov_text
 }
@@ -160,6 +162,15 @@ func FindExternalSubs(video string) []ExternalSub {
 	return out
 }
 
+// Externals are the subtitle files of a video, only those in listed when that is given.
+func Externals(video string, listed []string) []ExternalSub {
+	found := FindExternalSubs(video)
+	if listed == nil {
+		return found
+	}
+	return slices.DeleteFunc(found, func(e ExternalSub) bool { return !slices.Contains(listed, e.Path) })
+}
+
 func extLabel(e ExternalSub) string {
 	s := e.Lang
 	if e.Forced {
@@ -176,7 +187,7 @@ func extLabel(e ExternalSub) string {
 // profile keeps are used (all of them if none match and the profile keeps everything then).
 func pickExternal(ext []ExternalSub, p config.Profile, mp4 bool, embedded []SubOut, notes *[]string) (embed []ExtSubOut, keep []ExternalSub) {
 	mode := p.Subtitles.External
-	if mode == "" || mode == "ignore" || len(ext) == 0 {
+	if mode == "" || mode == "ignore" || mode == "none" || len(ext) == 0 {
 		return nil, nil
 	}
 	var matched []ExternalSub
@@ -194,12 +205,15 @@ func pickExternal(ext []ExternalSub, p config.Profile, mp4 bool, embedded []SubO
 	have := map[string]bool{}
 	for _, s := range embedded {
 		have[fmt.Sprintf("%s|%v", s.Lang, s.Forced)] = true
+		if s.SDH {
+			have[fmt.Sprintf("%s|%v|sdh", s.Lang, s.Forced)] = true
+		}
 	}
 	for _, e := range matched {
 		switch {
 		case !textExts[e.Ext]:
 			keep = append(keep, e) // pictures cannot be written into the result: leave them beside it
-		case have[fmt.Sprintf("%s|%v", e.Lang, e.Forced)] && !e.SDH:
+		case have[fmt.Sprintf("%s|%v", e.Lang, e.Forced)] && !e.SDH || have[fmt.Sprintf("%s|%v|sdh", e.Lang, e.Forced)] && e.SDH:
 			*notes = append(*notes, fmt.Sprintf("external subtitle %s (%s) skipped: the file already has one", filepath.Base(e.Path), extLabel(e)))
 		case !validText(e.Path):
 			keep = append(keep, e) // not UTF-8: ffmpeg would garble the accents, so it stays a file
@@ -219,6 +233,27 @@ func pickExternal(ext []ExternalSub, p config.Profile, mp4 bool, embedded []SubO
 		}
 	}
 	return embed, keep
+}
+
+// leftOut are the external files the result neither holds nor keeps beside it.
+func leftOut(ext []ExternalSub, p config.Profile, embed []ExtSubOut, keep []ExternalSub) []ExternalSub {
+	if p.Subtitles.External == "" || p.Subtitles.External == "ignore" {
+		return nil
+	}
+	used := map[string]bool{}
+	for _, e := range embed {
+		used[e.Path] = true
+	}
+	for _, e := range keep {
+		used[e.Path] = true
+	}
+	var out []ExternalSub
+	for _, e := range ext {
+		if !used[e.Path] {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // validText says whether a file is valid UTF-8 (a UTF-8 byte order mark is fine).

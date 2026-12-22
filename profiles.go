@@ -48,7 +48,8 @@ type Profile struct {
 	SubOnlyMatching bool   `json:"sub_only_matching,omitempty"`
 	SubDefault      string `json:"sub_default,omitempty"`
 	SubDefaultLang  string `json:"sub_default_language,omitempty"`
-	FileTypes       string `json:"file_types,omitempty"` // empty is the usual ones
+	ExternalSubs    string `json:"external_subtitles,omitempty"` // empty copies them all; languages, embed or none
+	FileTypes       string `json:"file_types,omitempty"`         // empty is the usual ones
 	Languages       string `json:"languages"`
 	// OnlyMatching leaves a file without a wanted language with no tracks
 	// of that kind, where otherwise all of them stay.
@@ -158,8 +159,18 @@ func (f Profile) config() (config.Profile, error) {
 	p.Audio.KeepOthers = f.KeepOtherAudio
 	p.Audio.DropCommentary = f.DropCommentary
 	p.Subtitles.Mode = f.Subtitles
-	// Files beside the video are copied along as they are.
-	p.Subtitles.External = "ignore"
+	switch f.ExternalSubs {
+	case "": // copied along with the other files, as they are
+		p.Subtitles.External = "ignore"
+	case "languages":
+		p.Subtitles.External = "keep"
+	case "embed":
+		p.Subtitles.External = "embed"
+	case "none":
+		p.Subtitles.External = "none"
+	default:
+		return p, errors.New("choose what happens to external subtitle files")
+	}
 	p.Tidy.FixTimestamps, p.Tidy.DropChapters = f.FixTimestamps, f.DropChapters
 	p.Verify.FullDecode = f.Verify
 	p.Verify.IfLarger = cmp.Or(f.IfLarger, "original")

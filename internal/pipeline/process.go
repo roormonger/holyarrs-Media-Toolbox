@@ -24,6 +24,8 @@ type Request struct {
 	JobDir  string
 	Profile config.Profile
 	Opt     Options
+	// Listed, when set, are the only files beside the source that count as its subtitles.
+	Listed []string
 	// OnProgress reports the overall fraction done (0..1) and the current stage.
 	OnProgress func(frac float64, stage string)
 	// OnRate reports how fast the encode runs: frames a second, and times real time.
@@ -52,6 +54,8 @@ type Result struct {
 	AudioRemoved, SubsRemoved int
 	// ExternalKeep are the external subtitle files to copy beside the published result.
 	ExternalKeep []ExternalSub
+	// ExternalLeft are the files not to copy: they are in the result, or not wanted.
+	ExternalLeft []string
 	// SrcInfo and OutInfo are what ffprobe found in the source and in the verified result.
 	SrcInfo, OutInfo *ffmpeg.Info
 }
@@ -128,6 +132,7 @@ func Process(ctx context.Context, tools *ffmpeg.Tools, req Request) (Result, err
 		return res, fmt.Errorf("cannot read the source file: %w", err)
 	}
 	res.SrcSize = st.Size()
+	req.Profile = ForSource(req.Profile, req.Src)
 
 	req.progress(0, "probing")
 	req.log(store.LevelInfo, "probe", "reading %s (%s)", filepath.Base(req.Src), humanBytes(res.SrcSize))
@@ -140,7 +145,7 @@ func Process(ctx context.Context, tools *ffmpeg.Tools, req Request) (Result, err
 
 	var ext []ExternalSub
 	if req.Profile.Subtitles.External != "ignore" {
-		ext = FindExternalSubs(req.Src)
+		ext = Externals(req.Src, req.Listed)
 		if len(ext) > 0 {
 			req.log(store.LevelInfo, "probe", "%d external subtitle file(s) found next to it", len(ext))
 		}
@@ -324,6 +329,15 @@ func Process(ctx context.Context, tools *ffmpeg.Tools, req Request) (Result, err
 		humanBytes(res.OutSize), savedText(res.SrcSize, res.OutSize))
 	res.TempPath = dst
 	res.ExternalKeep = plan.ExtKeep
+	for _, x := range plan.ExtSubs {
+		res.ExternalLeft = append(res.ExternalLeft, x.Path)
+	}
+	for _, x := range plan.ExtDrop {
+		res.ExternalLeft = append(res.ExternalLeft, x.Path)
+		if x.Companion != "" {
+			res.ExternalLeft = append(res.ExternalLeft, x.Companion)
+		}
+	}
 	req.progress(1, "done")
 	return res, nil
 }

@@ -41,7 +41,7 @@ type Video struct {
 	AQ bool `json:"aq"`
 	// LegacyQP is read from profiles saved before Quality existed.
 	LegacyQP              int    `json:"qp,omitempty"`
-	Container             string `json:"container"` // mkv | mp4
+	Container             string `json:"container"` // mkv | mp4 | source (the source file decides)
 	DolbyVision           string `json:"dolbyVision"`
 	HEVCSource            string `json:"hevcSource"` // copy | skip
 	HEVCReencodeAboveMbps int    `json:"hevcReencodeAboveMbps"`
@@ -123,8 +123,13 @@ type Subtitles struct {
 	DefaultLang string `json:"defaultLanguage"`
 	Mode        string `json:"mode"` // keep | text_only | none
 	// External is what happens to subtitle files that sit next to the video: ignore them, keep
-	// them as files beside the result, or embed the text ones in the result (the rest are kept).
-	External string `json:"external"` // ignore | keep | embed
+	// them as files beside the result, embed the text ones in the result (the rest are kept), or
+	// carry none of them over.
+	External string `json:"external"` // ignore | keep | embed | none
+	// LeaveOutCounts makes leaving an external file out a change worth a new result. It is set
+	// where the result replaces the whole set of files; where the source stays, nothing is lost
+	// or gained by it.
+	LeaveOutCounts bool `json:"-"`
 }
 
 // Tidy is housekeeping on the container.

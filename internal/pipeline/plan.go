@@ -32,7 +32,8 @@ type Plan struct {
 	// beside it.
 	ExtSubs []ExtSubOut   `json:"extSubs,omitempty"`
 	ExtKeep []ExternalSub `json:"extKeep,omitempty"`
-	Attach  []int         `json:"attach"` // source stream indexes of fonts to keep
+	ExtDrop []ExternalSub `json:"extDrop,omitempty"` // neither embedded nor kept
+	Attach  []int         `json:"attach"`            // source stream indexes of fonts to keep
 	Notes   []string      `json:"notes,omitempty"`
 }
 
@@ -93,6 +94,7 @@ type SubOut struct {
 	Default  bool   `json:"default"`
 	Forced   bool   `json:"forced"`
 	Lang     string `json:"lang,omitempty"`
+	SDH      bool   `json:"sdh,omitempty"`
 }
 
 func lang(s ffmpeg.Stream) string {
@@ -209,7 +211,7 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 			plan.Notes = append(plan.Notes, fmt.Sprintf("subtitle track %d (%s) cannot go into %s and was dropped", s.Index, s.Codec, p.Video.Container))
 			continue
 		}
-		so := SubOut{SrcIndex: s.Index, Forced: s.Forced, Lang: lang(s)}
+		so := SubOut{SrcIndex: s.Index, Forced: s.Forced, Lang: lang(s), SDH: strings.Contains(strings.ToLower(s.Title), "sdh")}
 		switch {
 		case mp4 && s.Codec != "mov_text":
 			so.Convert = "mov_text"
@@ -218,9 +220,10 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 		}
 		subs = append(subs, so)
 	}
-	defaultSubtitle(subs, allSubs, p.Subtitles)
 	plan.Subs = subs
 	plan.ExtSubs, plan.ExtKeep = pickExternal(ext, p, mp4, subs, &plan.Notes)
+	plan.ExtDrop = leftOut(ext, p, plan.ExtSubs, plan.ExtKeep)
+	defaultSubtitle(plan.Subs, plan.ExtSubs, allSubs, p.Subtitles)
 
 	// Attachments: keep fonts (ASS subtitles need them), drop cover images.
 	droppedAttach := 0
@@ -240,7 +243,7 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 	}
 
 	// A copy that would change nothing is not worth doing.
-	if !plan.Video.Encode && audioUnchanged(plan.Audio, allAudio) && containerIs(info.Container, p.Video.Container) && len(plan.Subs) == len(allSubs) && !subsConverted(plan.Subs) && droppedAttach == 0 && len(plan.ExtSubs) == 0 && len(plan.ExtKeep) == 0 &&
+	if !plan.Video.Encode && audioUnchanged(plan.Audio, allAudio) && containerIs(info.Container, p.Video.Container) && len(plan.Subs) == len(allSubs) && !subsConverted(plan.Subs) && droppedAttach == 0 && len(plan.ExtSubs) == 0 && (len(plan.ExtDrop) == 0 || !p.Subtitles.LeaveOutCounts) &&
 		!defaultsChanged(plan, allAudio, allSubs) {
 		return skip(SkipNothingToDo)
 	}
@@ -313,9 +316,10 @@ func planVideo(plan *Plan, info *ffmpeg.Info, p config.Profile) string {
 	return ""
 }
 
-// defaultSubtitle marks the one subtitle the profile wants players to turn on, and clears
-// the rest. A language the file lacks gets no default: another one would be unwanted text.
-func defaultSubtitle(subs []SubOut, src []ffmpeg.Stream, p config.Subtitles) {
+// defaultSubtitle marks the one subtitle the profile wants players to turn on, among the
+// tracks of the source and then the embedded files, and clears the rest. A language that is
+// not there gets no default: another one would be unwanted text.
+func defaultSubtitle(subs []SubOut, ext []ExtSubOut, src []ffmpeg.Stream, p config.Subtitles) {
 	for i := range subs {
 		subs[i].Default = false
 	}
@@ -327,26 +331,28 @@ func defaultSubtitle(subs []SubOut, src []ffmpeg.Stream, p config.Subtitles) {
 	if lang == "" {
 		lang = "eng"
 	}
-	titles := map[int]ffmpeg.Stream{}
+	source := map[int]ffmpeg.Stream{}
 	for _, s := range src {
-		titles[s.Index] = s
+		source[s.Index] = s
 	}
-	found := -1
-	for i, s := range subs {
-		t := titles[s.SrcIndex]
-		if s.Lang != lang || s.Forced == full || full && isCommentary(t) {
-			continue
-		}
-		if !full || !strings.Contains(strings.ToLower(t.Title), "sdh") {
-			found = i
-			break
-		}
-		if found < 0 {
-			found = i // captions for the hard of hearing, when there is nothing plainer
+	var plain, captions []*bool // captions are for the hard of hearing
+	add := func(l string, forced, sdh, commentary bool, mark *bool) {
+		switch {
+		case l != lang || forced == full || full && commentary:
+		case full && sdh:
+			captions = append(captions, mark)
+		default:
+			plain = append(plain, mark)
 		}
 	}
-	if found >= 0 {
-		subs[found].Default = true
+	for i := range subs {
+		add(subs[i].Lang, subs[i].Forced, subs[i].SDH, isCommentary(source[subs[i].SrcIndex]), &subs[i].Default)
+	}
+	for i := range ext {
+		add(ext[i].Lang, ext[i].Forced, ext[i].Title == "SDH", false, &ext[i].Default)
+	}
+	if found := append(plain, captions...); len(found) > 0 {
+		*found[0] = true
 	}
 }
 
@@ -492,6 +498,9 @@ func (p Plan) Describe() []string {
 	}
 	if n := len(p.ExtKeep); n > 0 {
 		out = append(out, fmt.Sprintf("external subtitles: keep %d as files beside the result", n))
+	}
+	if n := len(p.ExtDrop); n > 0 {
+		out = append(out, fmt.Sprintf("external subtitles: %d not carried over", n))
 	}
 	return append(out, p.Notes...)
 }

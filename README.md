@@ -106,7 +106,9 @@ After a new build, copy the two files again and reload the plugin.
 - A job can be held to hours of the day. A download waiting for them is imported when it is done, or as the original after 48 hours.
 - **Process video** and **Process audio** can be switched off in a profile. That stream is then copied as it is, so a profile with both off only removes unwanted audio and subtitle tracks and sets which ones play by default.
 - Audio and subtitles each have their own languages to keep. A profile can set the default audio language, and whether forced, full or no subtitles are on by default.
-- A profile has the choices of Balun's profile page, except embedding the subtitle files beside a video: those are copied along as they are.
+- A profile has the choices of Balun's profile page.
+- Subtitle files beside a video are copied along as they are. A profile can instead keep only those in its languages, embed the text ones in the video, or keep none. The source files are never deleted.
+- The container can be MKV, MP4 or the same as the source, where anything but MKV and MP4 becomes MKV.
 - The plugin settings page holds what applies to the whole plugin: what to do when a download cannot be processed, files at once, job history and logging. Files at once can also be changed on the Dashboard.
 - The plugin reads titles, downloads, Library folders and artwork from HolyArrs, to match jobs and to draw the Dashboard.
 - A plugin page may not send a form, so the profile editor passes its values to the plugin in the address of the next page. This relies on HolyArrs letting a page navigate itself.

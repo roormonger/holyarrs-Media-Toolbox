@@ -94,6 +94,8 @@ type Job struct {
 	Parent int      `json:"parent,omitempty"`
 	Part   string   `json:"part,omitempty"`
 	Out    string   `json:"out,omitempty"`
+	// Leave are the side files under Base that this video's encode makes unneeded.
+	Leave []string `json:"leave,omitempty"`
 	// finishing is set while the pack's last files are being put together.
 	finishing bool
 
@@ -559,7 +561,25 @@ func (q *jobs) encode(ctx context.Context, j *Job, src string, part, parts int) 
 	if err != nil {
 		return pipeline.Result{}, fmt.Errorf("profile %s: %w", choices.Name, err)
 	}
+	// A download's files are replaced as a set, so only its own count.
+	var listed []string
+	if j.download() || j.Parent != 0 {
+		profile.Subtitles.LeaveOutCounts = true
+		files := j.Files
+		q.mu.Lock()
+		for _, p := range q.list {
+			if j.Parent != 0 && p.ID == j.Parent {
+				files = p.Files
+			}
+		}
+		q.mu.Unlock()
+		listed = []string{}
+		for _, rel := range files {
+			listed = append(listed, filepath.Join(j.Base, rel))
+		}
+	}
 	return pipeline.Process(ctx, q.tools, pipeline.Request{
+		Listed:  listed,
 		Src:     src,
 		JobDir:  filepath.Join(q.work(j), workDir, "tmp", fmt.Sprint(j.ID), fmt.Sprint(part)),
 		Profile: profile,
@@ -609,6 +629,7 @@ func (q *jobs) processDownload(ctx context.Context, j *Job) (string, string, err
 	}
 	renamed := map[string]string{} // old stem to new stem, by folder
 	encodedFrom := map[string]bool{}
+	left := map[string]bool{}
 	var encoded []string
 	for i, rel := range videos {
 		start := time.Now()
@@ -625,6 +646,9 @@ func (q *jobs) processDownload(ctx context.Context, j *Job) (string, string, err
 		}
 		encodedFrom[rel] = true
 		encoded = append(encoded, out)
+		for _, f := range under(j.Base, res.ExternalLeft) {
+			left[f] = true
+		}
 		q.record(j, filepath.Join(j.Base, rel), res, filepath.Join(dir, out), time.Since(start))
 		renamed[stemOf(rel)] = stemOf(out)
 	}
@@ -635,7 +659,7 @@ func (q *jobs) processDownload(ctx context.Context, j *Job) (string, string, err
 	j.Message = "copying the unchanged files"
 	q.mu.Unlock()
 	for _, rel := range j.Files {
-		if encodedFrom[rel] {
+		if encodedFrom[rel] || left[rel] {
 			continue
 		}
 		// Subtitles and notes named after a video follow its new name.
@@ -677,7 +701,7 @@ func (q *jobs) processPart(ctx context.Context, j *Job) (string, string, error) 
 	}
 	q.record(j, src, res, to, time.Since(start))
 	q.mu.Lock()
-	j.Out = out
+	j.Out, j.Leave = out, under(j.Base, res.ExternalLeft)
 	q.mu.Unlock()
 	return stateDone, "re-made", nil
 }
@@ -714,6 +738,7 @@ func (q *jobs) finish(ctx context.Context, p *Job) {
 	var failed, cancelled *Job
 	var encoded []string
 	encodedFrom := map[string]bool{}
+	left := map[string]bool{}
 	renamed := map[string]string{}
 	for _, k := range q.children(p) {
 		switch k.State {
@@ -724,6 +749,9 @@ func (q *jobs) finish(ctx context.Context, p *Job) {
 		case stateDone:
 			encoded = append(encoded, k.Out)
 			encodedFrom[k.Part] = true
+			for _, f := range k.Leave {
+				left[f] = true
+			}
 			renamed[stemOf(k.Part)] = stemOf(k.Out)
 		}
 	}
@@ -758,7 +786,7 @@ func (q *jobs) finish(ctx context.Context, p *Job) {
 		return
 	}
 	for _, rel := range files {
-		if encodedFrom[rel] {
+		if encodedFrom[rel] || left[rel] {
 			continue
 		}
 		to := rel
@@ -866,7 +894,50 @@ func (q *jobs) processFile(ctx context.Context, j *Job) (string, string, error) 
 		return "", "", err
 	}
 	keep()
+	// The subtitle files the profile picked go with it. A replaced original keeps its own.
+	for _, x := range res.ExternalKeep {
+		for _, from := range []string{x.Path, x.Companion} {
+			if from == "" {
+				continue
+			}
+			beside := filepath.Join(j.DestDir, sideName(j.Src, res.OutName, x, filepath.Ext(from)))
+			if exists(beside) {
+				continue
+			}
+			if err := copyFile(ctx, from, beside); err != nil {
+				return "", "", err
+			}
+		}
+	}
 	return stateDone, "saved " + to, nil
+}
+
+// under gives the paths relative to base.
+func under(base string, paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if rel, err := filepath.Rel(base, p); err == nil && filepath.IsLocal(rel) {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// sideName is what a subtitle file of src is called beside the result: named after the
+// result, keeping what its own name said about it.
+func sideName(src, out string, x pipeline.ExternalSub, ext string) string {
+	rest, ok := strings.CutPrefix(filepath.Base(x.Path), stemOf(filepath.Base(src)))
+	if ok && strings.HasPrefix(rest, ".") {
+		return stemOf(out) + stemOf(rest) + ext
+	}
+	name := stemOf(out) + "." + x.Lang
+	if x.Forced {
+		name += ".forced"
+	}
+	if x.SDH {
+		name += ".sdh"
+	}
+	return name + ext
 }
 
 // record notes a re-made video of a download, at its place at.

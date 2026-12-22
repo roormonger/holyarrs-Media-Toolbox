@@ -198,7 +198,13 @@ func (q *jobs) look(ctx context.Context, key string, in checkJob, files []string
 			j.State, j.Message = stateFailed, fmt.Sprintf("could not read %s: %v", filepath.Base(f), err)
 			return j
 		}
-		if plan := pipeline.MakePlan(info, profile); plan.Skip {
+		var ext []pipeline.ExternalSub
+		if profile.Subtitles.External != "ignore" {
+			ext = pipeline.Externals(f, there)
+		}
+		asDownload := pipeline.ForSource(profile, f)
+		asDownload.Subtitles.LeaveOutCounts = true
+		if plan := pipeline.MakePlanWith(info, asDownload, ext); plan.Skip {
 			why = append(why, pipeline.SkipText(plan.SkipReason))
 		} else {
 			needs++

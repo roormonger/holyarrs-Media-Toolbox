@@ -38,8 +38,8 @@ func (p *Profile) Validate() error {
 	if l := p.Subtitles.DefaultLang; p.Subtitles.Default != "off" && !langRe.MatchString(l) {
 		return fmt.Errorf("%q is not a language code for the default subtitle (use codes like eng, jpn)", l)
 	}
-	if !oneOf(p.Video.Container, "mkv", "mp4") {
-		return errors.New("the container must be mkv or mp4")
+	if !oneOf(p.Video.Container, "mkv", "mp4", "source") {
+		return errors.New("the container must be mkv, mp4 or the same as the source")
 	}
 	if p.Video.HEVCReencodeAboveMbps < 0 || p.Video.HEVCReencodeAboveMbps > 1000 {
 		return errors.New("the re-encode bitrate must be between 0 and 1000 Mbps")
