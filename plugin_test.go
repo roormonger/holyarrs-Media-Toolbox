@@ -106,6 +106,7 @@ func (r *rig) work(t *testing.T) {
 			return
 		}
 		r.q.process(ctx, j)
+		r.q.settleAll(context.Background())
 	}
 }
 
@@ -592,5 +593,81 @@ func TestDashboardUpdatesItself(t *testing.T) {
 	}
 	if code, _ := r.s.file(context.Background(), "other.js"); code != 404 {
 		t.Error("only the live scripts exist")
+	}
+}
+
+// A pack is worked on one video at a time, each with its own job and log, and
+// HolyArrs hears of it once, when the last one ends.
+func TestPackIsSplitIntoEpisodes(t *testing.T) {
+	r := newRig(t, nil)
+	r.q.rules.setAtOnce(2, r.q.set.AtOnce)
+	down := r.folders["downloads"]
+	dir := filepath.Join(down, "Show.S01.x264-GRP")
+	sample(t, filepath.Join(dir, "Show.S01E01.x264-GRP.mkv"), "libx264")
+	sample(t, filepath.Join(dir, "Show.S01E02.x264-GRP.mkv"), "libx264")
+	write(t, filepath.Join(dir, "Show.S01E01.x264-GRP.eng.srt"), "subs")
+	in := ask(8, "downloads", "Show.S01.x264-GRP/Show.S01E01.x264-GRP.mkv", "Show.S01.x264-GRP/Show.S01E02.x264-GRP.mkv",
+		"Show.S01.x264-GRP/Show.S01E01.x264-GRP.eng.srt")
+	if a := r.q.check(context.Background(), in); a.Answer != "wait" {
+		t.Fatalf("first answer %+v", a)
+	}
+	parts := 0
+	for _, j := range r.q.snapshot() {
+		if j.Parent != 0 {
+			parts++
+		}
+	}
+	if parts != 2 {
+		t.Fatalf("%d episode jobs", parts)
+	}
+
+	// Two at once: both are taken before either ends.
+	a, _ := r.q.take(context.Background())
+	b, _ := r.q.take(context.Background())
+	if a == nil || b == nil || a.Part == b.Part {
+		t.Fatalf("episodes did not run side by side: %v %v", a, b)
+	}
+	r.q.stop(a.ID)
+	r.q.stop(b.ID)
+	r.q.settleAll(context.Background())
+	if c := r.q.check(context.Background(), in); c.Answer != "pass" {
+		t.Fatalf("a cancelled pack should be left alone: %+v", c)
+	}
+}
+
+func TestPackIsHandedBackWhole(t *testing.T) {
+	r := newRig(t, nil)
+	down := r.folders["downloads"]
+	dir := filepath.Join(down, "Show.S01.x264-GRP")
+	sample(t, filepath.Join(dir, "Show.S01E01.x264-GRP.mkv"), "libx264")
+	sample(t, filepath.Join(dir, "Show.S01E02.x264-GRP.mkv"), "libx264")
+	write(t, filepath.Join(dir, "Show.S01E01.x264-GRP.eng.srt"), "subs")
+	in := ask(9, "downloads", "Show.S01.x264-GRP/Show.S01E01.x264-GRP.mkv", "Show.S01.x264-GRP/Show.S01E02.x264-GRP.mkv",
+		"Show.S01.x264-GRP/Show.S01E01.x264-GRP.eng.srt")
+	r.q.check(context.Background(), in)
+	r.work(t)
+	a := r.q.check(context.Background(), in)
+	if a.Answer != "replace" {
+		t.Fatalf("%+v: %+v", a, r.q.snapshot())
+	}
+	got := filepath.Join(down, a.Path, "Show.S01.x264-GRP")
+	for _, name := range []string{"Show.S01E01.x265-GRP.mkv", "Show.S01E02.x265-GRP.mkv", "Show.S01E01.x265-GRP.eng.srt"} {
+		if !exists(filepath.Join(got, name)) {
+			t.Errorf("%s is missing from the replacement", name)
+		}
+	}
+	logs := 0
+	for _, j := range r.q.snapshot() {
+		if j.Parent != 0 && len(j.Results) == 1 && j.State == stateDone {
+			logs++
+		}
+	}
+	if logs != 2 || r.q.stats.snapshot().Files != 2 {
+		t.Errorf("%d episodes recorded, %d in the totals", logs, r.q.stats.snapshot().Files)
+	}
+	// Clearing leaves the episodes while HolyArrs has yet to take the files.
+	r.q.forget(0)
+	if len(r.q.snapshot()) != 3 {
+		t.Errorf("%d jobs left", len(r.q.snapshot()))
 	}
 }

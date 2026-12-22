@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,6 +91,9 @@ func (q *jobs) check(ctx context.Context, in checkJob) checkAnswer {
 			defer q.mu.Unlock()
 			if ctx.Err() == nil {
 				q.add(j)
+				if j.Pack {
+					q.spawn(j)
+				}
 			}
 			delete(q.looking, key)
 			close(looked)
@@ -198,6 +202,7 @@ func (q *jobs) look(ctx context.Context, key string, in checkJob, files []string
 			why = append(why, pipeline.SkipText(plan.SkipReason))
 		} else {
 			needs++
+			j.Todo = append(j.Todo, rel)
 			j.Log = append(j.Log, filepath.Base(f)+": "+plan.Headline())
 		}
 	}
@@ -208,6 +213,7 @@ func (q *jobs) look(ctx context.Context, key string, in checkJob, files []string
 		return skip(why[0])
 	}
 	j.State, j.Message = stateQueued, fmt.Sprintf("%d of %d video files to process", needs, videos)
+	j.Pack = needs > 1
 	return j
 }
 
@@ -234,6 +240,7 @@ func baseOf(files, roots []string) string {
 
 // answer says what HolyArrs is told about a job. Call it with mu held.
 func (q *jobs) answer(j *Job) checkAnswer {
+	q.refresh(j)
 	switch j.State {
 	case stateQueued, stateRunning:
 		// HolyArrs shows this after the plugin's name, in a narrow column.
@@ -255,6 +262,10 @@ func (q *jobs) answer(j *Job) checkAnswer {
 			return checkAnswer{Answer: "replace", Folder: cmp.Or(j.Folder, downloadsFolder), Path: j.Ready}
 		}
 		// Asked again after the files are gone: make them again.
+		if j.Pack {
+			q.list = slices.DeleteFunc(q.list, func(k *Job) bool { return k.Parent == j.ID })
+			q.spawn(j)
+		}
 		j.State, j.Message, j.Ready, j.Handed = stateQueued, "made again", "", time.Time{}
 		j.Created = time.Now()
 		q.save()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,6 +83,19 @@ type Job struct {
 	Ready  string    `json:"ready,omitempty"`
 	Videos []string  `json:"videos,omitempty"`
 	Handed time.Time `json:"handed,omitzero"`
+
+	// A download with several videos to re-make is a pack: Pack marks the job
+	// HolyArrs hears about, and Todo lists the videos that each become a job
+	// of their own. Such a job has Parent set, Part is its video under Base
+	// and Out the encode it left in the pack's folder. The pack itself is
+	// never worked on, it is finished when its last video job ends.
+	Pack   bool     `json:"pack,omitempty"`
+	Todo   []string `json:"todo,omitempty"`
+	Parent int      `json:"parent,omitempty"`
+	Part   string   `json:"part,omitempty"`
+	Out    string   `json:"out,omitempty"`
+	// finishing is set while the pack's last files are being put together.
+	finishing bool
 
 	// By hand: Src is replaced, or the result goes to DestDir.
 	Src     string `json:"src,omitempty"`
@@ -198,6 +212,9 @@ func (q *jobs) removeOrphans() {
 		for _, e := range entries {
 			dir := filepath.Join(ready, e.Name())
 			if !slices.ContainsFunc(q.list, func(j *Job) bool {
+				if j.Pack && j.active() && fmt.Sprint(j.ID) == e.Name() {
+					return true // its finished videos wait there
+				}
 				return j.Ready != "" && filepath.Join(q.work(j), filepath.FromSlash(j.Ready)) == dir
 			}) {
 				if err := os.RemoveAll(dir); err != nil {
@@ -234,7 +251,7 @@ func (q *jobs) work(j *Job) string {
 // save writes the list. Call it with mu held.
 func (q *jobs) save() {
 	for i := 0; len(q.list) > max(q.set.KeepJobs, 10) && i < len(q.list); {
-		if j := q.list[i]; !j.active() && j.Ready == "" {
+		if j := q.list[i]; !q.holds(j) {
 			q.list = slices.Delete(q.list, i, i+1)
 			continue
 		}
@@ -250,6 +267,75 @@ func (q *jobs) save() {
 	if err != nil {
 		log.Printf("could not save the job list: %v", err)
 	}
+}
+
+// holds says whether a job has to stay in the list: it is still to be done,
+// or HolyArrs has yet to take its files, or it is a video of a pack that is.
+// Call it with mu held.
+func (q *jobs) holds(j *Job) bool {
+	if j.active() || j.Ready != "" {
+		return true
+	}
+	if j.Parent == 0 {
+		return false
+	}
+	return slices.ContainsFunc(q.list, func(p *Job) bool { return p.ID == j.Parent && (p.active() || p.Ready != "") })
+}
+
+// children are the video jobs of a pack. Call it with mu held.
+func (q *jobs) children(p *Job) []*Job {
+	var out []*Job
+	for _, k := range q.list {
+		if k.Parent == p.ID {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// spawn makes a job of its own for each video a pack has to re-make. Call it
+// with mu held.
+func (q *jobs) spawn(p *Job) {
+	for _, rel := range p.Todo {
+		var lines []string
+		for _, l := range p.Log {
+			if strings.HasPrefix(l, filepath.Base(rel)+": ") {
+				lines = append(lines, l)
+			}
+		}
+		k := &Job{Title: p.Title, Parent: p.ID, Part: rel, Files: []string{rel}, Base: p.Base, Log: lines,
+			Kind: p.Kind, Protocol: p.Protocol, Info: p.Info, Rule: p.Rule, RuleName: p.RuleName,
+			Grid: p.Grid, From: p.From, To: p.To, Profile: p.Profile, Folder: p.Folder}
+		q.add(k)
+	}
+}
+
+// refresh sets a pack's state and progress from its video jobs. Call it with
+// mu held.
+func (q *jobs) refresh(p *Job) {
+	if !p.Pack || !p.active() || p.finishing {
+		return
+	}
+	kids := q.children(p)
+	if len(kids) == 0 {
+		return
+	}
+	var sum float64
+	running, ended := false, 0
+	for _, k := range kids {
+		running = running || k.State == stateRunning
+		if k.active() {
+			sum += k.Progress
+		} else {
+			sum++
+			ended++
+		}
+	}
+	p.State, p.Progress = stateQueued, sum/float64(len(kids))
+	if running {
+		p.State = stateRunning
+	}
+	p.Message = fmt.Sprintf("%d of %d episodes done", ended, len(kids))
 }
 
 // add puts a job in the list. Call it with mu held.
@@ -307,6 +393,7 @@ func (q *jobs) stop(id int) {
 			c()
 		}
 		j.State, j.Message, j.Finished = stateCancelled, "cancelled", time.Now()
+		q.dropSiblings(j)
 		q.save()
 	}
 }
@@ -320,6 +407,7 @@ func (q *jobs) run(ctx context.Context) {
 			for ctx.Err() == nil {
 				j, jctx := q.take(ctx)
 				if j == nil {
+					q.settleAll(ctx)
 					select {
 					case <-ctx.Done():
 					case <-q.wake:
@@ -328,6 +416,7 @@ func (q *jobs) run(ctx context.Context) {
 					continue
 				}
 				q.process(jctx, j)
+				q.settleAll(ctx)
 			}
 		})
 	}
@@ -342,7 +431,7 @@ func (q *jobs) take(ctx context.Context) (*Job, context.Context) {
 		return nil, nil
 	}
 	for _, j := range q.list {
-		if j.State != stateQueued || !j.open(time.Now()) {
+		if j.Pack || j.State != stateQueued || !j.open(time.Now()) {
 			continue
 		}
 		jctx, cancel := context.WithCancel(ctx)
@@ -366,9 +455,12 @@ func (q *jobs) process(ctx context.Context, j *Job) {
 	}
 	// A manual job notes the file as it was, so a repeat leaves it alone.
 	before := signature(j.Src)
-	if j.download() {
+	switch {
+	case j.Parent != 0:
+		state, message, err = q.processPart(ctx, j)
+	case j.download():
 		state, message, err = q.processDownload(ctx, j)
-	} else {
+	default:
 		state, message, err = q.processFile(ctx, j)
 	}
 	_ = os.RemoveAll(filepath.Join(q.work(j), workDir, "tmp", fmt.Sprint(j.ID)))
@@ -386,6 +478,7 @@ func (q *jobs) process(ctx context.Context, j *Job) {
 	case err != nil:
 		j.State, j.Message, j.Finished = stateFailed, err.Error(), time.Now()
 		log.Printf("job %d %s: failed: %v", j.ID, j.Title, err)
+		q.dropSiblings(j)
 	default:
 		j.State, j.Message, j.Finished, j.Progress = state, message, time.Now(), 1
 		log.Printf("job %d %s: %s: %s", j.ID, j.Title, state, message)
@@ -393,6 +486,20 @@ func (q *jobs) process(ctx context.Context, j *Job) {
 	}
 	q.save()
 	q.noteDone(j, before)
+}
+
+// dropSiblings cancels the videos of a pack still waiting once one has failed
+// or been cancelled, as the pack cannot be handed back whole. Call it with mu
+// held.
+func (q *jobs) dropSiblings(j *Job) {
+	if j.Parent == 0 {
+		return
+	}
+	for _, k := range q.list {
+		if k.Parent == j.Parent && k.State == stateQueued {
+			k.State, k.Message, k.Finished = stateCancelled, "another episode of the pack did not finish", time.Now()
+		}
+	}
 }
 
 // noteDone records on the manual job that a file has been worked on.
@@ -547,6 +654,146 @@ func (q *jobs) processDownload(ctx context.Context, j *Job) (string, string, err
 	return stateDone, fmt.Sprintf("%d of %d video files re-made, waiting for HolyArrs to import", len(encoded), len(videos)), nil
 }
 
+// processPart re-makes one video of a pack, leaving it in the pack's folder.
+func (q *jobs) processPart(ctx context.Context, j *Job) (string, string, error) {
+	start := time.Now()
+	src := filepath.Join(j.Base, j.Part)
+	res, err := q.encode(ctx, j, src, 0, 1)
+	if err != nil {
+		return "", "", err
+	}
+	if res.Skipped {
+		why := pipeline.SkipText(res.SkipReason)
+		if res.SkipNote != "" {
+			why = res.SkipNote
+		}
+		return stateSkipped, why, nil
+	}
+	out := filepath.Join(filepath.Dir(j.Part), res.OutName)
+	to := filepath.Join(q.work(j), workDir, "ready", fmt.Sprint(j.Parent), out)
+	_ = os.Remove(to)
+	if err := move(res.TempPath, to); err != nil {
+		return "", "", err
+	}
+	q.record(j, src, res, to, time.Since(start))
+	q.mu.Lock()
+	j.Out = out
+	q.mu.Unlock()
+	return stateDone, "re-made", nil
+}
+
+// settleAll finishes every pack whose video jobs have all ended.
+func (q *jobs) settleAll(ctx context.Context) {
+	q.mu.Lock()
+	var due []*Job
+	for _, p := range q.list {
+		if !p.Pack || !p.active() || p.finishing {
+			continue
+		}
+		kids := q.children(p)
+		if len(kids) == 0 || slices.ContainsFunc(kids, (*Job).active) {
+			continue
+		}
+		p.finishing = true
+		due = append(due, p)
+	}
+	q.mu.Unlock()
+	for _, p := range due {
+		q.finish(ctx, p)
+	}
+}
+
+// finish puts a pack together once its videos are made: the encodes are in
+// its folder already, the other files are copied beside them.
+func (q *jobs) finish(ctx context.Context, p *Job) {
+	ready := filepath.Join(workDir, "ready", fmt.Sprint(p.ID))
+	dir := filepath.Join(q.work(p), ready)
+
+	q.mu.Lock()
+	p.State, p.Message, p.Progress = stateRunning, "copying the unchanged files", 1
+	var failed, cancelled *Job
+	var encoded []string
+	encodedFrom := map[string]bool{}
+	renamed := map[string]string{}
+	for _, k := range q.children(p) {
+		switch k.State {
+		case stateFailed:
+			failed = cmp.Or(failed, k)
+		case stateCancelled:
+			cancelled = cmp.Or(cancelled, k)
+		case stateDone:
+			encoded = append(encoded, k.Out)
+			encodedFrom[k.Part] = true
+			renamed[stemOf(k.Part)] = stemOf(k.Out)
+		}
+	}
+	files, types := slices.Clone(p.Files), q.choices(p).types()
+	q.mu.Unlock()
+
+	end := func(state, message string) {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		p.finishing = false
+		p.State, p.Message, p.Finished, p.Progress = state, message, time.Now(), 1
+		q.save()
+	}
+	remove := func() {
+		if err := os.RemoveAll(dir); err != nil {
+			log.Printf("could not remove %s: %v", dir, err)
+		}
+	}
+	switch {
+	case failed != nil:
+		remove()
+		end(stateFailed, fmt.Sprintf("%s: %s", filepath.Base(failed.Part), failed.Message))
+		log.Printf("job %d %s: failed: %s", p.ID, p.Title, failed.Message)
+		return
+	case cancelled != nil:
+		remove()
+		end(stateCancelled, "cancelled")
+		return
+	case len(encoded) == 0:
+		remove()
+		end(stateSkipped, "no file needed a change")
+		return
+	}
+	for _, rel := range files {
+		if encodedFrom[rel] {
+			continue
+		}
+		to := rel
+		if !isVideo(rel) {
+			to = follow(rel, renamed)
+		}
+		target := filepath.Join(dir, to)
+		if exists(target) {
+			continue // copied before a restart
+		}
+		if err := copyFile(ctx, filepath.Join(p.Base, rel), target); err != nil {
+			if ctx.Err() != nil {
+				q.mu.Lock()
+				p.finishing = false // the plugin is stopping, it goes on at the next start
+				q.mu.Unlock()
+				return
+			}
+			remove()
+			end(stateFailed, err.Error())
+			return
+		}
+	}
+	videos := 0
+	for _, rel := range files {
+		if wanted(rel, types) {
+			videos++
+		}
+	}
+	q.mu.Lock()
+	p.Ready, p.Videos = filepath.ToSlash(ready), encoded
+	q.mu.Unlock()
+	end(stateDone, fmt.Sprintf("%d of %d video files re-made, waiting for HolyArrs to import", len(encoded), videos))
+	log.Printf("job %d %s: %s: %s", p.ID, p.Title, stateDone, p.Message)
+}
+
 // follow is where a side file goes when videos were renamed: beside its video
 // under the new name, or in the folder of subtitles named after it, which is
 // how HolyArrs tells whose they are.
@@ -642,7 +889,7 @@ func (q *jobs) forget(id int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.list = slices.DeleteFunc(q.list, func(j *Job) bool {
-		return (id == 0 || j.ID == id) && !j.active() && j.Ready == ""
+		return (id == 0 || j.ID == id) && !q.holds(j)
 	})
 	q.save()
 }

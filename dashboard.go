@@ -147,7 +147,7 @@ func rowsOf(j Job) []row {
 		base.Profile = j.Profile.Name
 	}
 	switch {
-	case j.download():
+	case j.download() || j.Parent != 0:
 		base.How = "Automatic"
 		if j.RuleName != "" {
 			base.How += " · " + j.RuleName
@@ -264,7 +264,15 @@ func (s *site) dashData(filter string) *dashboard {
 	}
 	jobs := s.q.snapshot()
 	var running []Job
+	// A pack is shown by its videos, one by one.
+	held := map[int]bool{}
 	for _, j := range jobs {
+		held[j.ID] = j.Pack && (j.active() || j.Ready != "")
+	}
+	for _, j := range jobs {
+		if j.Pack {
+			continue
+		}
 		if j.active() {
 			// The one running comes first, then the queue in its order.
 			if j.State == stateQueued && !j.open(time.Now()) {
@@ -273,10 +281,12 @@ func (s *site) dashData(filter string) *dashboard {
 			running = append(running, j)
 			continue
 		}
-		if j.Ready == "" {
+		hold := j.Parent != 0 && held[j.Parent]
+		if j.Ready == "" && !hold {
 			d.CanClear = true
 		}
 		for _, r := range rowsOf(j) {
+			r.Removable = r.Removable && !hold
 			if keep == nil || keep(r) {
 				d.Rows = append(d.Rows, r)
 			}
