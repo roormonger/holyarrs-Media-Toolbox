@@ -432,3 +432,34 @@ func TestProcessSkipsAndFailuresLeaveNothingBehind(t *testing.T) {
 		t.Fatal("a cancelled job left its work folder behind")
 	}
 }
+
+// An unlabelled main track is not lost because a commentary names its language.
+func TestUnlabelledMainAudioIsKept(t *testing.T) {
+	commentary := audio("aac", "eng", 2, "stereo")
+	commentary.Title = "Director's Commentary"
+	p := profile()
+	p.Audio.KeepOthers = false
+	pl := MakePlan(info(h264, audio("aac", "", 2, "stereo"), commentary), p)
+	if len(pl.Audio) != 2 || pl.Audio[1].SrcIndex != 1 || pl.Audio[1].Lang != "und" || !pl.Audio[1].Default || pl.Audio[0].Default {
+		t.Fatalf("copied and default: %+v", pl.Audio)
+	}
+
+	p.Video.Container = "mp4"
+	pl = MakePlan(info(h264, audio("dts", "", 6, "5.1"), commentary), p)
+	var converted bool
+	for _, a := range pl.Audio {
+		converted = converted || a.SrcIndex == 1 && a.Mode == AudioEncode
+	}
+	if !converted {
+		t.Fatalf("converted for mp4: %+v", pl.Audio)
+	}
+
+	p = profile()
+	p.Audio.Languages.Keep = []string{"eng"}
+	main := audio("aac", "", 2, "stereo")
+	main.Untagged = true
+	pl = MakePlan(info(h264, main, commentary), p)
+	if len(pl.Audio) != 2 {
+		t.Fatalf("English only list: %+v", pl.Audio)
+	}
+}

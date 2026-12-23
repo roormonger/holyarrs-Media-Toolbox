@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -177,6 +178,23 @@ func planAudio(kept []ffmpeg.Stream, p config.Profile, notes *[]string) []AudioO
 	if p.Audio.Copy {
 		groups = nil // nothing is converted or added
 	}
+	// An unlabelled track with no group of its own may be the main audio, so it
+	// is never dropped: it is copied, or converted where MP4 cannot hold it.
+	loose := map[int]bool{}
+	if len(groups) > 0 && lang(groups[0][0]) != "und" {
+		var und []ffmpeg.Stream
+		convert := false
+		for _, s := range kept {
+			if lang(s) == "und" {
+				und = append(und, s)
+				loose[s.Index] = true
+				convert = convert || mp4 && !mp4Audio(s.Codec)
+			}
+		}
+		if convert {
+			groups = append(groups, und)
+		}
+	}
 	for _, group := range groups {
 		for _, t := range p.Audio.Tracks {
 			want := config.Channels(t.Layout)
@@ -210,9 +228,9 @@ func planAudio(kept []ffmpeg.Stream, p config.Profile, notes *[]string) []AudioO
 			wantDefault = append(wantDefault, t.Default)
 		}
 	}
-	if p.Audio.KeepOthers || p.Audio.Copy {
+	if p.Audio.KeepOthers || p.Audio.Copy || len(loose) > 0 {
 		for _, s := range kept {
-			if consumed[s.Index] {
+			if consumed[s.Index] || !(p.Audio.KeepOthers || p.Audio.Copy || loose[s.Index]) {
 				continue
 			}
 			if mp4 && !mp4Audio(s.Codec) {
@@ -251,6 +269,20 @@ func defaultAudio(out []AudioOut, wantDefault []bool, src []ffmpeg.Stream, p con
 		choices = in("")
 	}
 	if !p.Copy {
+		// A commentary is not what players should start with while an
+		// unlabelled track that is not one is there.
+		original := map[int]ffmpeg.Stream{}
+		for _, s := range src {
+			original[s.Index] = s
+		}
+		commentary := func(i int) bool { return isCommentary(original[out[i].SrcIndex]) }
+		if und := slices.DeleteFunc(in("und"), commentary); len(und) > 0 {
+			if others := slices.DeleteFunc(slices.Clone(choices), commentary); len(others) > 0 {
+				choices = others
+			} else {
+				choices = und
+			}
+		}
 		for _, i := range choices {
 			if wantDefault[i] {
 				return i

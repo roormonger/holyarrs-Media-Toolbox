@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
 )
@@ -18,7 +20,7 @@ import (
 // showArr answers for one show with two episodes.
 type showArr struct {
 	library string
-	rescans int
+	rescans atomic.Int32
 }
 
 func (a *showArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +40,7 @@ func (a *showArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/library-folders":
 		answer(map[string]any{"library_folders": []map[string]any{{"id": 3, "kind": "show", "path": a.library}}})
 	case "/api/v1/titles/7/rescan":
-		a.rescans++
+		a.rescans.Add(1)
 		w.WriteHeader(http.StatusAccepted)
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -88,8 +90,8 @@ func TestEpisodeTracksAreRewrittenAndPutBack(t *testing.T) {
 	}
 	r.work(t)
 	job := r.q.snapshot()[0]
-	if job.State != stateDone || arr.rescans != 1 {
-		t.Fatalf("%+v, %d rescans", job, arr.rescans)
+	if job.State != stateDone || arr.rescans.Load() != 1 {
+		t.Fatalf("%+v, %d rescans", job, arr.rescans.Load())
 	}
 	info, err := r.q.tools.Probe(context.Background(), two)
 	if err != nil {
@@ -112,7 +114,7 @@ func TestEpisodeTracksAreRewrittenAndPutBack(t *testing.T) {
 	if now, err := os.ReadFile(two); err != nil || string(now) != string(original) {
 		t.Fatal("the original was not put back", err)
 	}
-	if arr.rescans != 2 || strings.Contains(page("edits-7.js"), `"undo":true`) {
+	if arr.rescans.Load() != 2 || strings.Contains(page("edits-7.js"), `"undo":true`) {
 		t.Error("after putting it back: no rescan, or still offered")
 	}
 	// A profile re-makes the picture as well.
@@ -154,5 +156,48 @@ func TestProfileEffects(t *testing.T) {
 	e := got["1"]
 	if !slices.Equal(e.MP4, []string{"a0", "s0"}) || !e.Rules || slices.Contains(e.Keeps, "a1") || slices.Contains(e.Keeps, "s0") {
 		t.Errorf("%+v", e)
+	}
+}
+
+// Edits already saved are not left unread by HolyArrs when the last one of the
+// title fails or is cancelled.
+func TestTitleIsRescannedWhenTheLastEditDoesNotSave(t *testing.T) {
+	for _, how := range []string{"fails", "is cancelled"} {
+		r := newRig(t, nil)
+		season := filepath.Join(r.folders["folder 1"], "Series", "Season 01")
+		one, two := filepath.Join(season, "Series S01E01.mkv"), filepath.Join(season, "Series S01E02.mkv")
+		foreign(t, one)
+		foreign(t, two)
+		arr := &showArr{library: r.folders["folder 1"]}
+		server := httptest.NewServer(arr)
+		t.Cleanup(server.Close)
+		r.q.hub = &hub{c: &client{target: server.URL, http: server.Client()}, art: filepath.Join(t.TempDir(), "art")}
+		for _, request := range []string{"tx/7/11/0/a1d:eng.js", "tx/7/12/0/a1d:eng.js"} {
+			if _, got := r.s.file(context.Background(), request); !strings.Contains(string(got), `"error":""`) {
+				t.Fatal(string(got))
+			}
+		}
+		last := r.q.snapshot()[0] // newest first
+		if how == "fails" {
+			if err := os.Remove(last.Src); err != nil {
+				t.Fatal(err)
+			}
+		}
+		j, ctx := r.q.take(context.Background())
+		r.q.process(ctx, j)
+		if n := arr.rescans.Load(); n != 0 {
+			t.Fatalf("%s: %d rescans with an edit still to come", how, n)
+		}
+		if how == "fails" {
+			r.work(t)
+		} else {
+			r.q.stop(last.ID)
+			for end := time.Now().Add(5 * time.Second); arr.rescans.Load() == 0 && time.Now().Before(end); {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		if n := arr.rescans.Load(); n != 1 {
+			t.Errorf("%s: %d rescans", how, n)
+		}
 	}
 }

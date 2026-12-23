@@ -486,15 +486,8 @@ func (q *jobs) processEdit(ctx context.Context, j *Job) (string, string, error) 
 		c := *j.Profile
 		profile = &c
 	}
-	tracksChange, saved := true, false
+	tracksChange := true
 	if e.Rule != nil {
-		// The last of many may change nothing, and the title still needs its
-		// rescan for those before it.
-		defer func() {
-			if !saved {
-				q.rescan(context.WithoutCancel(ctx), j.ID, e.TitleID)
-			}
-		}()
 		info, err := q.tools.Probe(ctx, j.Src)
 		if err != nil {
 			return "", "", err
@@ -581,8 +574,6 @@ func (q *jobs) processEdit(ctx context.Context, j *Job) (string, string, error) 
 	j.Results = append(j.Results, made)
 	j.Edit.Out, j.Edit.Made, j.Edit.Kept = to, signature(to), kept
 	q.mu.Unlock()
-	saved = true
-	q.rescan(ctx, j.ID, e.TitleID)
 	text := "Saved."
 	if kept != "" {
 		text += " The original is in " + trashDir + "."

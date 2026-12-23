@@ -402,6 +402,9 @@ func (q *jobs) stop(id int) {
 		}
 		if c := q.cancel[id]; c != nil {
 			c()
+		} else if j.Edit != nil {
+			// It never ran, so nothing else will ask. Waits for the lock.
+			go q.rescan(context.Background(), 0, j.Edit.TitleID)
 		}
 		j.State, j.Message, j.Finished = stateCancelled, "cancelled", time.Now()
 		q.dropSiblings(j)
@@ -479,6 +482,13 @@ func (q *jobs) process(ctx context.Context, j *Job) {
 		state, message, err = q.processFile(ctx, j)
 	}
 	_ = os.RemoveAll(filepath.Join(q.work(j), workDir, "tmp", fmt.Sprint(j.ID)))
+
+	// However an edit ended, the title may hold others already saved that are
+	// waiting on this one for their rescan. Deferred first, so it runs after
+	// the job's state is set and the lock is released.
+	if j.Edit != nil {
+		defer q.rescan(context.WithoutCancel(ctx), 0, j.Edit.TitleID)
+	}
 
 	q.mu.Lock()
 	defer q.mu.Unlock()

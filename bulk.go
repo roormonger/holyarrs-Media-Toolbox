@@ -405,10 +405,6 @@ func (s *site) stopEdits(title int64) (int, []byte) {
 			}
 		}
 	}
-	// Those already saved were waiting for the last one to ask for a rescan.
-	if slices.ContainsFunc(jobs, func(j Job) bool { return j.Edit != nil && j.Edit.TitleID == title && j.State == stateDone }) {
-		go s.q.rescan(context.Background(), 0, title)
-	}
 	return editScript(s.editStates(title))
 }
 

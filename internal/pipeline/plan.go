@@ -191,6 +191,19 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 	// Audio.
 	allAudio := info.Audio()
 	keptAudio := keepTracks(allAudio, p.Audio.Languages.Keep, p.Audio.Languages.KeepAllIfNoMatch)
+	// A Matroska track with no language was read as English before it was told
+	// apart, so a list that keeps English still keeps it.
+	if inList("eng", p.Audio.Languages.Keep) && !inList("und", p.Audio.Languages.Keep) {
+		keptAudio = nil
+		for _, a := range allAudio {
+			if a.Untagged || inList(lang(a), p.Audio.Languages.Keep) {
+				keptAudio = append(keptAudio, a)
+			}
+		}
+		if len(keptAudio) == 0 && p.Audio.Languages.KeepAllIfNoMatch {
+			keptAudio = allAudio
+		}
+	}
 	if p.Audio.DropCommentary {
 		var main []ffmpeg.Stream
 		for _, a := range keptAudio {
