@@ -232,7 +232,6 @@ func DefaultProfile() Profile {
 }
 
 var (
-	extRe  = regexp.MustCompile(`^[a-z0-9]{1,8}$`)
 	langRe = regexp.MustCompile(`^[a-z]{2,3}$`)
 )
 

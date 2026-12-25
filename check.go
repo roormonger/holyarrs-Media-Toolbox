@@ -49,8 +49,6 @@ type checkAnswer struct {
 	Path   string `json:"path,omitempty"`
 }
 
-var pass = checkAnswer{Answer: "pass"}
-
 // check answers one question from HolyArrs. It is asked again every minute
 // while the answer is wait.
 func (q *jobs) check(ctx context.Context, in checkJob) checkAnswer {
