@@ -182,6 +182,7 @@ func tone(state string) string {
 var pageTmpl = template.Must(template.New("p").Funcs(template.FuncMap{
 	"style":   func() template.CSS { return pageStyle },
 	"tone":    tone,
+	"brand":   brand,
 	"percent": func(f float64) int { return int(f * 100) },
 	"life":    func() int { return pageLife },
 	"fxrow":   fxrow,

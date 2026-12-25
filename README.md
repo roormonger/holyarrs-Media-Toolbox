@@ -101,7 +101,7 @@ After a new build, copy the two files again and reload the plugin.
 - The new files are removed from `.transcode` once HolyArrs has moved them, or about ten minutes after it is finished with the download without taking them.
 - If it fails, the original is imported, or held for review if you choose.
 - Encoding choices live in profiles, on the Profiles tab. Each job names one. Each has its own working folder. Video already in the chosen codec is copied.
-- **Dashboard** shows recent transcodes, totals, running and finished jobs.
+- **Dashboard** shows recent transcodes, totals, running and finished jobs. Its Hardware card names the processor and the graphics card the plugin can use, or **None**.
 - **Jobs** holds saved jobs. An auto job picks new downloads by movie or show and by Library folder; the first one that matches wins. An auto job can instead look in a folder once in each hour you tick. A manual job works on a folder or Library folder when you press Run now, and leaves alone what it has done.
 - A job can be held to hours of the day. A download waiting for them is imported when it is done, or as the original after 48 hours.
 - **Process video** and **Process audio** can be switched off in a profile. That stream is then copied as it is, so a profile with both off only removes unwanted audio and subtitle tracks and sets which ones play by default.

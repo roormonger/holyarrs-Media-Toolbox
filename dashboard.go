@@ -15,6 +15,7 @@ type dashboard struct {
 	Recent         []slide
 	Since          string
 	AtOnce         int
+	Hardware       hardware
 	Fewer          int // 0 hides the button
 	More           int
 	SpaceSaved     string
@@ -226,7 +227,7 @@ func (s *site) live(filter string) (int, []byte) {
 func (s *site) dashData(filter string) *dashboard {
 	sum := s.q.stats.snapshot()
 	n := s.q.rules.atOnce(s.q.set.AtOnce)
-	d := &dashboard{AtOnce: n, Processing: "New downloads are matched to your auto jobs."}
+	d := &dashboard{AtOnce: n, Hardware: detected(), Processing: "New downloads are matched to your auto jobs."}
 	if !s.q.rules.anyAuto() {
 		d.Processing = "No auto job is on, so new downloads are left alone. Add one on the Jobs tab."
 	}
@@ -335,7 +336,8 @@ const dashTmpl = `{{define "dash"}}
 {{if gt (len .Recent) 1}}<div class="pager"><button type="button" data-go="-1" aria-label="Previous">&lsaquo;</button><span id="dots">{{range .Recent}}<i></i>{{end}}</span><button type="button" data-go="1" aria-label="Next">&rsaquo;</button></div>{{end}}
 </section>{{end}}
 {{define "dashTiles"}}<div class="tiles">
-<section class="card tile"><h2>Jobs at once</h2><p class="stepper">{{if .Fewer}}<a class="btn" href="atonce-{{.Fewer}}.html" aria-label="One fewer">&minus;</a>{{else}}<span class="btn"></span>{{end}}<b>{{.AtOnce}}</b>{{if .More}}<a class="btn" href="atonce-{{.More}}.html" aria-label="One more">+</a>{{else}}<span class="btn"></span>{{end}}</p></section>
+<div class="pairtiles"><section class="card tile"><h2>Jobs at once</h2><p class="stepper">{{if .Fewer}}<a class="btn" href="atonce-{{.Fewer}}.html" aria-label="One fewer">&minus;</a>{{else}}<span class="btn"></span>{{end}}<b>{{.AtOnce}}</b>{{if .More}}<a class="btn" href="atonce-{{.More}}.html" aria-label="One more">+</a>{{else}}<span class="btn"></span>{{end}}</p></section>
+<section class="card tile hardware"><h2>Hardware</h2><ul>{{with .Hardware}}<li><i class="cpu" role="img" aria-label="CPU" title="CPU"></i><span class="{{brand .CPU}}">{{.CPU}}</span></li><li><i class="gpu" role="img" aria-label="GPU" title="GPU"></i><span class="{{brand .GPU}}">{{.GPU}}</span></li>{{end}}</ul></section></div>
 <section class="card tile"><h2>Space saved</h2><p class="saved"><b>{{.SpaceSaved}}</b><span>{{.SpaceUnit}}</span></p></section>
 {{range .Charts}}<section class="card tile chart"><h2>{{.Title}}</h2>
 <div class="ring"><svg viewBox="0 0 120 120" role="img" aria-label="{{.Title}}">
