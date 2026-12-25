@@ -151,8 +151,8 @@ func main() {
 	if c.target == "" || data == "" {
 		log.Fatal("run this inside HolyArrs")
 	}
-	set := readSettings(os.Getenv)
-	set.use()
+	kept := openPrefs(filepath.Join(data, "settings.json"), os.Getenv)
+	set := kept.settings()
 	byName, roots := folders(os.Getenv)
 	if byName[downloadsFolder] == "" {
 		log.Fatal("give the plugin its downloads folder on the Plugins page")
@@ -166,6 +166,7 @@ func main() {
 		log.Fatal(err)
 	}
 	q := newJobs(tools, set, byName, saved, filepath.Join(data, "jobs.json"))
+	q.keep(kept)
 	q.hub = &hub{c: c, art: filepath.Join(data, "art")}
 	s := &site{q: q, roots: roots}
 

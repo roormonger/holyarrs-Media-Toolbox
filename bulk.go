@@ -238,7 +238,7 @@ func bulkPlan(src string, info *ffmpeg.Info, r bulkRule, profile *Profile) (plan
 	if err != nil {
 		return p, err
 	}
-	if r.Tidy && tidying.chapters && slices.ContainsFunc(info.Chapters, func(c string) bool { _, ok := lang.TidyChapter(c); return ok }) {
+	if r.Tidy && tidying.chapters.Load() && slices.ContainsFunc(info.Chapters, func(c string) bool { _, ok := lang.TidyChapter(c); return ok }) {
 		p.Change, p.Text = true, strings.TrimSpace(p.Text+" Renames chapters.")
 	}
 	plan, _, err := plannedFix(src, info, profile, p.Spec)

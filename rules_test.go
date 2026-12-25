@@ -342,7 +342,7 @@ func TestJobsAreMadeOnThePage(t *testing.T) {
 		t.Fatalf("%d jobs", n)
 	}
 	get("atonce-3.html")
-	if r.q.rules.atOnce(r.q.set.AtOnce) != 3 {
+	if r.q.conf().AtOnce != 3 {
 		t.Fatal("jobs at once did not change")
 	}
 }

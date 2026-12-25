@@ -70,7 +70,7 @@ func TestNamesAreTidiedWhenAsked(t *testing.T) {
 	readSettings(func(k string) string {
 		return map[string]string{"HOLYARRS_PLUGIN_SETTING_TRACK_NAMES": "Tidy up", "HOLYARRS_PLUGIN_SETTING_CHAPTER_NAMES": "Tidy up"}[k]
 	}).use()
-	t.Cleanup(func() { tidying.tracks, tidying.chapters = false, false })
+	t.Cleanup(func() { (settings{}).use() })
 	// A chosen plan keeps the name the editor sent; chapters follow the setting.
 	run("a0~VGlkaWVk", "Tidied", "Chapter 1", "The heist")
 	// Imports and profile jobs tidy by themselves.

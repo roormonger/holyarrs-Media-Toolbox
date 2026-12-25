@@ -279,7 +279,7 @@ func (q *jobs) answer(j *Job) checkAnswer {
 		}
 		return checkAnswer{Answer: "wait", Reason: "waiting"}
 	case stateFailed:
-		if q.set.HoldOnFailure {
+		if q.conf().HoldOnFailure {
 			return checkAnswer{Answer: "review", Reason: j.Message}
 		}
 	}

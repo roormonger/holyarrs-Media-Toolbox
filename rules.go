@@ -83,7 +83,8 @@ type rules struct {
 	data struct {
 		Rules  []Rule `json:"rules"`
 		NextID int    `json:"next_id"`
-		// AtOnce holds while the plugin setting is still AtOnceFor.
+		// AtOnce is what the Dashboard chose before settings.json, while the
+		// plugin setting was still AtOnceFor. Only read, to carry it over.
 		AtOnce    int `json:"at_once,omitempty"`
 		AtOnceFor int `json:"at_once_for,omitempty"`
 	}
@@ -239,13 +240,6 @@ func (r *rules) atOnce(setting int) int {
 		return r.data.AtOnce
 	}
 	return setting
-}
-
-func (r *rules) setAtOnce(n, setting int) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.data.AtOnce, r.data.AtOnceFor = min(max(n, 1), atOnceMax), setting
-	r.save()
 }
 
 const atOnceMax = 8

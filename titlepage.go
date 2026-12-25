@@ -235,7 +235,7 @@ func (s *site) open(ctx context.Context, f *titleFile) {
 	}
 	f.Names = holdsNames(f.path)
 	for _, name := range info.Chapters {
-		if _, ok := lang.TidyChapter(name); ok && tidying.chapters {
+		if _, ok := lang.TidyChapter(name); ok && tidying.chapters.Load() {
 			f.Chapters++
 		}
 	}
@@ -295,7 +295,7 @@ func (s *site) titlePage(ctx context.Context, id int64, picked []int64, note str
 		}
 	}
 	if len(tv.Files) == 0 && t.Kind != "movie" {
-		tv.Seasons, tv.Count, tv.KeepDays = seasons(files), len(files), s.q.set.KeepDays
+		tv.Seasons, tv.Count, tv.KeepDays = seasons(files), len(files), s.q.conf().KeepDays
 	} else if len(tv.Files) == 0 {
 		for _, f := range files {
 			if n := len(tv.Pick); n == 0 || tv.Pick[n-1].Name != f.Group {
@@ -558,7 +558,7 @@ func (q *jobs) processEdit(ctx context.Context, j *Job) (string, string, error) 
 		return "", "", err
 	}
 	kept := ""
-	if q.set.KeepDays > 0 {
+	if q.conf().KeepDays > 0 {
 		if kept, err = keepOriginal(ctx, q.trashRoot(j.Src), j.Src, time.Now()); err != nil {
 			return "", "", fmt.Errorf("could not keep the original, so it was not replaced: %w", err)
 		}

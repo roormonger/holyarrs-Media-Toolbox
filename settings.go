@@ -3,11 +3,11 @@ package main
 import (
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
-// settings are the choices on HolyArrs' settings page, which are about the
-// plugin as a whole. Encoding choices are in the profiles. Saving there
-// restarts the plugin, so these are read once.
+// settings are the choices about the plugin as a whole, made on its Settings
+// tab. Encoding choices are in the profiles.
 type settings struct {
 	HoldOnFailure bool
 	AtOnce        int
@@ -20,12 +20,14 @@ type settings struct {
 	TrackNames, ChapterNames bool
 }
 
-// tidying is those two settings, for every profile's plan. They are read once,
-// at startup, like the rest.
-var tidying struct{ tracks, chapters bool }
+// tidying is those two settings, for every profile's plan.
+var tidying struct{ tracks, chapters atomic.Bool }
 
 // use hands the settings that shape a plan to the profiles.
-func (s settings) use() { tidying.tracks, tidying.chapters = s.TrackNames, s.ChapterNames }
+func (s settings) use() {
+	tidying.tracks.Store(s.TrackNames)
+	tidying.chapters.Store(s.ChapterNames)
+}
 
 // readSettings reads HOLYARRS_PLUGIN_SETTING_<KEY>. A missing or unusable
 // value falls back to its default.

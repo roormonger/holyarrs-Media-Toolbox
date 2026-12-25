@@ -173,7 +173,7 @@ func (f Profile) config() (config.Profile, error) {
 		return p, errors.New("choose what happens to external subtitle files")
 	}
 	p.Tidy.FixTimestamps, p.Tidy.DropChapters = f.FixTimestamps, f.DropChapters
-	p.Tidy.TrackNames, p.Tidy.ChapterNames = tidying.tracks, tidying.chapters
+	p.Tidy.TrackNames, p.Tidy.ChapterNames = tidying.tracks.Load(), tidying.chapters.Load()
 	p.Verify.FullDecode = f.Verify
 	p.Verify.IfLarger = cmp.Or(f.IfLarger, "original")
 	p.Verify.LargerLimit = f.LargerLimit

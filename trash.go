@@ -67,7 +67,7 @@ func keepOriginal(ctx context.Context, root, src string, now time.Time) (string,
 // named as a day are touched. With keeping turned off, what was kept before
 // still gets one day.
 func (q *jobs) emptyTrash(now time.Time) {
-	days := max(q.set.KeepDays, 1)
+	days := max(q.conf().KeepDays, 1)
 	// A day folder expires once even its last replacement is days old.
 	cutoff := now.AddDate(0, 0, -(days + 1))
 	for _, root := range q.folders {
@@ -96,11 +96,12 @@ func (q *jobs) emptyTrash(now time.Time) {
 
 // originalsNote says on a page what becomes of a replaced file.
 func (q *jobs) originalsNote() string {
-	switch q.set.KeepDays {
+	days := q.conf().KeepDays
+	switch days {
 	case 0:
 		return "deleted once the new file has passed its checks. This cannot be undone."
 	case 1:
 		return "moved to " + trashDir + " and deleted after a day."
 	}
-	return fmt.Sprintf("moved to %s and deleted after %d days.", trashDir, q.set.KeepDays)
+	return fmt.Sprintf("moved to %s and deleted after %d days.", trashDir, days)
 }

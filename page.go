@@ -119,6 +119,7 @@ type view struct {
 	Tab     string // dash, jobs, trash, profiles or blocked
 	Dash    *dashboard
 	Editor  *editor
+	Prefs   *prefsForm
 	Blocked *blockedView
 	Count   int // blocked imports, for the tab
 	Edit    *tracksView
@@ -224,7 +225,7 @@ const named = () => { try { const o = JSON.parse(window.name); if (o && typeof o
 </script>
 <style>{{style}}</style>
 <main{{if .Dash}} class="broad"{{end}}>
-{{if .Tab}}<nav class="seg"><a href="index.html"{{if eq .Tab "dash"}} class="on" aria-current="page"{{end}}>Dashboard</a><a href="jobs.html"{{if eq .Tab "jobs"}} class="on" aria-current="page"{{end}}>Jobs</a><a href="profiles.html"{{if eq .Tab "profiles"}} class="on" aria-current="page"{{end}}>Profiles</a><a href="blocked.html"{{if eq .Tab "blocked"}} class="on" aria-current="page"{{end}}>Blocked imports{{if .Count}} ({{.Count}}){{end}}</a><a href="trash.html"{{if eq .Tab "trash"}} class="on" aria-current="page"{{end}}>Trash</a></nav>{{end}}
+{{if .Tab}}<nav class="seg"><a href="index.html"{{if eq .Tab "dash"}} class="on" aria-current="page"{{end}}>Dashboard</a><a href="jobs.html"{{if eq .Tab "jobs"}} class="on" aria-current="page"{{end}}>Jobs</a><a href="profiles.html"{{if eq .Tab "profiles"}} class="on" aria-current="page"{{end}}>Profiles</a><a href="blocked.html"{{if eq .Tab "blocked"}} class="on" aria-current="page"{{end}}>Blocked imports{{if .Count}} ({{.Count}}){{end}}</a><a href="trash.html"{{if eq .Tab "trash"}} class="on" aria-current="page"{{end}}>Trash</a><a href="settings.html"{{if eq .Tab "settings"}} class="on" aria-current="page"{{end}}>Settings</a></nav>{{end}}
 {{range .Back}}<div><a class="back" href="{{.Href}}">{{.Text}}</a></div>{{end}}
 <h1>{{.Title}}</h1>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
@@ -238,6 +239,7 @@ const named = () => { try { const o = JSON.parse(window.name); if (o && typeof o
 <div class="actions">{{range .Links}}<a class="btn {{.Kind}}" href="{{.Href}}">{{.Text}}</a>{{end}}</div>
 </div>{{end}}
 {{with .Form}}{{template "form" .}}{{end}}
+{{with .Prefs}}{{template "settings" .}}{{end}}
 {{with .Editor}}{{template "rule" .}}{{end}}
 {{with .Bin}}{{template "bin" .}}{{end}}{{with .Blocked}}{{template "blocked" .}}{{end}}{{with .Edit}}{{template "edit" .}}{{end}}{{if .Home}}{{template "titlehome"}}{{end}}
 {{with .Run}}{{template "run" .}}{{end}}{{with .Dash}}{{template "dash" .}}{{end}}{{with .Detail}}{{template "detail" .}}{{end}}
@@ -248,7 +250,7 @@ const named = () => { try { const o = JSON.parse(window.name); if (o && typeof o
 // The search a file was opened from, for the way back to it.
 if (location.hash.startsWith('#q=')) document.querySelectorAll('a.back[href="roots.html"]').forEach((a) => { a.hash = location.hash })
 </script>
-` + formTmpl + ruleTmpl + dashTmpl + blockedTmpl + fxShared + titleTmpl + showTmpl + findTmpl + detailTmpl + runTmpl + trashTmpl + expiryScript))
+` + formTmpl + ruleTmpl + dashTmpl + blockedTmpl + fxShared + titleTmpl + showTmpl + findTmpl + detailTmpl + runTmpl + trashTmpl + settingsTmpl + expiryScript))
 
 func (s *site) render(v view) (int, []byte) {
 	if v.Tab == "" && v.Go == "" {
@@ -319,6 +321,9 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 	}
 	if values, ok := strings.CutPrefix(name, "store."); ok {
 		return s.store(values)
+	}
+	if values, ok := strings.CutPrefix(name, "settings."); ok {
+		return s.storeSettings(values)
 	}
 	if values, ok := strings.CutPrefix(name, "rule."); ok {
 		return s.storeRule(ctx, values)
@@ -465,6 +470,8 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 			break
 		}
 		return s.dashboard(parts[1])
+	case "settings":
+		return s.settingsPage("Settings", "")
 	case "jobs":
 		return s.jobList(ctx, "", "")
 	case "rule", "rulerun", "ruleup", "rulegone", "ruledrop":
@@ -483,7 +490,9 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		if parts[0] == "drop" {
 			s.q.forget(n)
 		} else {
-			s.q.rules.setAtOnce(n, s.q.set.AtOnce)
+			if err := s.q.change(map[string]string{"at_once": strconv.Itoa(min(n, atOnceMax))}); err != nil {
+				return s.settingsPage("Settings not saved", err.Error())
+			}
 		}
 		return s.render(view{Title: "Done", Go: "index.html"})
 	case "clear":

@@ -153,7 +153,10 @@ func (j *Job) hoursNote() string {
 // jobs is the queue and its history, kept in one file so it outlives restarts.
 type jobs struct {
 	tools *ffmpeg.Tools
+	// set changes when the Settings tab is saved: read it with conf.
 	set   settings
+	setMu sync.RWMutex
+	prefs *prefs
 	// folders are the ones the owner gave, by name.
 	folders  map[string]string
 	profiles *profiles
@@ -259,9 +262,50 @@ func (q *jobs) work(j *Job) string {
 	return q.folders[downloadsFolder]
 }
 
+// conf is the settings as they are now.
+func (q *jobs) conf() settings {
+	q.setMu.RLock()
+	defer q.setMu.RUnlock()
+	return q.set
+}
+
+func (q *jobs) apply(s settings) {
+	q.setMu.Lock()
+	q.set = s
+	q.setMu.Unlock()
+	s.use()
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
+// keep has the settings saved in p. The first time, the number of jobs at once
+// is the one chosen on the Dashboard, which used to be kept apart.
+func (q *jobs) keep(p *prefs) {
+	q.prefs = p
+	chosen := map[string]string{}
+	if p.fresh {
+		chosen["at_once"] = strconv.Itoa(q.rules.atOnce(p.settings().AtOnce))
+	}
+	if err := p.put(chosen); err != nil {
+		log.Printf("could not save the settings: %v", err)
+	}
+	q.apply(p.settings())
+}
+
+// change saves these settings and uses them from now on.
+func (q *jobs) change(values map[string]string) error {
+	if err := q.prefs.put(values); err != nil {
+		return fmt.Errorf("could not save the settings: %w", err)
+	}
+	q.apply(q.prefs.settings())
+	return nil
+}
+
 // save writes the list. Call it with mu held.
 func (q *jobs) save() {
-	for i := 0; len(q.list) > max(q.set.KeepJobs, 10) && i < len(q.list); {
+	for i := 0; len(q.list) > max(q.conf().KeepJobs, 10) && i < len(q.list); {
 		if j := q.list[i]; !q.holds(j) {
 			q.list = slices.Delete(q.list, i, i+1)
 			continue
@@ -438,7 +482,7 @@ func (q *jobs) run(ctx context.Context) {
 }
 
 func (q *jobs) take(ctx context.Context) (*Job, context.Context) {
-	limit := q.rules.atOnce(q.set.AtOnce)
+	limit := q.conf().AtOnce
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if len(q.cancel) >= limit {
@@ -581,7 +625,7 @@ func (q *jobs) encodeWith(ctx context.Context, j *Job, src string, part, parts i
 		if len(j.Log) > keptLog {
 			j.Log = j.Log[len(j.Log)-keptLog:]
 		}
-		if level != "info" || q.set.LogSteps {
+		if level != "info" || q.conf().LogSteps {
 			log.Printf("job %d %s: %s: %s", j.ID, name, stage, msg)
 		}
 	}
@@ -939,7 +983,7 @@ func (q *jobs) processFile(ctx context.Context, j *Job) (string, string, error) 
 			return stateSkipped, why, err
 		}
 		kept := ""
-		if q.set.KeepDays > 0 {
+		if q.conf().KeepDays > 0 {
 			var err error
 			if kept, err = keepOriginal(ctx, q.trashRoot(j.Src), j.Src, time.Now()); err != nil {
 				return "", "", fmt.Errorf("could not keep the original, so it was not replaced: %w", err)

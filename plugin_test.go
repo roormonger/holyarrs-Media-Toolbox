@@ -89,6 +89,9 @@ func newRig(t *testing.T, extra map[string]string) *rig {
 		t.Fatal(err)
 	}
 	q := newJobs(tools, testSettings(extra), folders, saved, filepath.Join(dir, "jobs.json"))
+	q.keep(openPrefs(filepath.Join(dir, "settings.json"), func(name string) string {
+		return extra[strings.TrimPrefix(name, "HOLYARRS_PLUGIN_SETTING_")]
+	}))
 	// New downloads are only worked on by an auto job.
 	q.rules.put(Rule{Name: "All", Type: ruleAuto, Enabled: true, Profile: 1})
 	return &rig{q: q, folders: folders, s: &site{q: q, roots: []root{
@@ -600,7 +603,7 @@ func TestDashboardUpdatesItself(t *testing.T) {
 // HolyArrs hears of it once, when the last one ends.
 func TestPackIsSplitIntoEpisodes(t *testing.T) {
 	r := newRig(t, nil)
-	r.q.rules.setAtOnce(2, r.q.set.AtOnce)
+	r.q.set.AtOnce = 2
 	down := r.folders["downloads"]
 	dir := filepath.Join(down, "Show.S01.x264-GRP")
 	sample(t, filepath.Join(dir, "Show.S01E01.x264-GRP.mkv"), "libx264")

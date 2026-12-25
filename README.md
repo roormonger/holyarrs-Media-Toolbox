@@ -109,7 +109,7 @@ After a new build, copy the two files again and reload the plugin.
 - A profile has the choices of Balun's profile page.
 - Subtitle files beside a video are copied along as they are. A profile can instead keep only those in its languages, embed the text ones in the video, or keep none. The source files are never deleted.
 - The container can be MKV, MP4 or the same as the source, where anything but MKV and MP4 becomes MKV.
-- The plugin settings page holds what applies to the whole plugin: what to do when a download cannot be processed, files at once, job history and logging. Files at once can also be changed on the Dashboard.
+- **Settings** holds what applies to the whole plugin: what to do when a download cannot be processed, files at once, job history, how long replaced originals are kept, track and chapter names, and logging. Saving takes effect at once, without a restart. Files at once can also be changed on the Dashboard. HolyArrs' plugin settings dialog has the same choices for now: one changed there is taken over when the plugin restarts. The dialog's copy will be removed in a later version.
 - The plugin reads titles, downloads, Library folders and artwork from HolyArrs, to match jobs and to draw the Dashboard.
 - A plugin page may not send a form, so the profile editor passes its values to the plugin in the address of the next page. This relies on HolyArrs letting a page navigate itself.
 
@@ -118,7 +118,7 @@ After a new build, copy the two files again and reload the plugin.
 - The stereo track setting is on by default, so most surround-only files are processed even when their video is fine.
 - Music and imports of 100 or more files are left as they are. HolyArrs unpacks RAR releases before the plugin looks at them.
 - Dolby Vision files are left alone.
-- A file you replace by hand or with a folder job is moved to `.transcode-trash/<date>/` at the top of the folder you gave the plugin, and deleted after 14 days. The plugin settings change how long, and 0 deletes it at once. The Trash tab lists them by show, with their size and the days they have left. It puts back one file or a whole show, and deletes one or a whole show at once.
+- A file you replace by hand or with a folder job is moved to `.transcode-trash/<date>/` at the top of the folder you gave the plugin, and deleted after 14 days. The Settings tab changes how long, and 0 deletes it at once. The Trash tab lists them by show, with their size and the days they have left. It puts back one file or a whole show, and deletes one or a whole show at once.
 - Replacing a file keeps its name, so a name may still say x264 after the video became H.265. Refresh the title in HolyArrs if it shows old details. A replaced file that is hardlinked to a download saves no space until the download is removed.
 - HolyArrs stops waiting after 48 hours and imports the original.
 

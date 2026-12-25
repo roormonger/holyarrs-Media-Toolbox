@@ -172,7 +172,7 @@ func (r *trackRow) suggest(t ffmpeg.Stream, names bool) {
 	code := cmp.Or(r.Guess, r.Has)
 	if s, ok := lang.TidyName(pipeline.NameOf(t), code, false); ok && s != t.Title && names {
 		r.Tidy, r.TidyLang = s, code
-		if _, sure := lang.TidyName(pipeline.NameOf(t), code, true); sure && tidying.tracks {
+		if _, sure := lang.TidyName(pipeline.NameOf(t), code, true); sure && tidying.tracks.Load() {
 			r.Prefill = true
 		}
 	}

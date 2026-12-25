@@ -67,7 +67,7 @@ func (s *site) trashGroups(list []trashed) []trashGroup {
 		g.Size += t.Size
 		g.all = append(g.all, t)
 		g.Items = append(g.Items, trashItem{Name: rest, ID: s.id(t.Kept), Day: t.Day, Size: t.Size,
-			Text: fmt.Sprintf("Replaced %s · %s · %s", t.Day, gigabytes(t.Size), daysLeft(t.Day, s.q.set.KeepDays, time.Now()))})
+			Text: fmt.Sprintf("Replaced %s · %s · %s", t.Day, gigabytes(t.Size), daysLeft(t.Day, s.q.conf().KeepDays, time.Now()))})
 		if was, ok := first[stemOf(t.Original)]; !ok || older(t, was) {
 			first[stemOf(t.Original)] = t
 		}

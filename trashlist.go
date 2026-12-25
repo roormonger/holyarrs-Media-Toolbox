@@ -196,7 +196,7 @@ func (s *site) trashCard(t trashed, title int64) card {
 	if err != nil {
 		name = filepath.Base(t.Original)
 	}
-	return card{Title: filepath.ToSlash(name), Text: fmt.Sprintf("Replaced %s · %s · %s", t.Day, gigabytes(t.Size), daysLeft(t.Day, s.q.set.KeepDays, time.Now())),
+	return card{Title: filepath.ToSlash(name), Text: fmt.Sprintf("Replaced %s · %s · %s", t.Day, gigabytes(t.Size), daysLeft(t.Day, s.q.conf().KeepDays, time.Now())),
 		Links: []link{{Text: "Put it back", Href: fmt.Sprintf("untrash-%d-%d.html", s.id(t.Kept), title), Kind: "primary"}}}
 }
 

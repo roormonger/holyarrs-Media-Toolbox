@@ -226,7 +226,7 @@ func (s *site) live(filter string) (int, []byte) {
 
 func (s *site) dashData(filter string) *dashboard {
 	sum := s.q.stats.snapshot()
-	n := s.q.rules.atOnce(s.q.set.AtOnce)
+	n := s.q.conf().AtOnce
 	d := &dashboard{AtOnce: n, Hardware: detected(), Processing: "New downloads are matched to your auto jobs."}
 	if !s.q.rules.anyAuto() {
 		d.Processing = "No auto job is on, so new downloads are left alone. Add one on the Jobs tab."

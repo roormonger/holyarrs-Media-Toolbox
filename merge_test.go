@@ -123,8 +123,7 @@ func TestPackEditAndFixRunTogether(t *testing.T) {
 	if got := r.page(t, "fix/5/9/0/1/"+chosen+".js"); !strings.Contains(got, `"error":""`) {
 		t.Fatal(got)
 	}
-	r.q.rules.setAtOnce(1, 2)
-	r.q.set.AtOnce = 2
+	r.q.set.AtOnce = 1
 	running, stop := context.WithCancel(ctx)
 	ended := make(chan struct{})
 	go func() { r.q.run(running); close(ended) }()
