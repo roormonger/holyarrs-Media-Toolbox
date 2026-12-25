@@ -1,7 +1,7 @@
 {
   "id": "media-toolbox",
   "name": "Media Toolbox",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "author": "roormonger",
   "description": "Re-encodes video and tidies audio and subtitle tracks, on import or by hand.",
   "icon_file": "icon.png",
