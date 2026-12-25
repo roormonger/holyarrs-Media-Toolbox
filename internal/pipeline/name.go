@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
 )
 
 var (

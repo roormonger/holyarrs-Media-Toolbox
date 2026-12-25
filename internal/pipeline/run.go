@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
 )
 
 // tailBuffer keeps the last bytes written to it (ffmpeg's error explanation is at the end).

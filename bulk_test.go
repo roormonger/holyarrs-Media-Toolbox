@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
 )
 
 func TestBulkRule(t *testing.T) {

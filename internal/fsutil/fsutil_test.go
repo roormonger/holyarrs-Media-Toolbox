@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/fsutil"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/fsutil"
 )
 
 func TestStatDoesNotCreate(t *testing.T) {

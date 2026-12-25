@@ -16,8 +16,8 @@ import (
 	"github.com/ulikunitz/xz"
 	"golang.org/x/sys/unix"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/debpkg"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/debpkg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
 )
 
 // The sandbox lets a plugin start no file but its own, so ffmpeg and ffprobe

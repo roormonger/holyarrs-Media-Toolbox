@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
 )
 
 // card is one profile on the list.

@@ -7,8 +7,8 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
 )
 
 // verify checks a finished output file before it is published (SPEC section 10).

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
 )
 
 // ForSource is the profile as it applies to one source file: a container that follows the

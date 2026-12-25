@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
 )
 
 // Profile is one set of encoding choices, as the profile page edits it.

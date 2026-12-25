@@ -22,7 +22,7 @@ func declaredPages(blocked int) []map[string]any {
 		// Also in a title's "More" menu, so the sidebar stays on this row when
 		// opened from there. A page has one title, so the menu shows the count
 		// too. title.html without a title goes to the dashboard.
-		{"id": "jobs", "title": "Media Transcoder" + count, "file": "title.html", "sidebar": side, "on_titles": []string{"movie", "show"}},
+		{"id": "dash", "title": "Media Toolbox" + count, "file": "title.html", "sidebar": side, "on_titles": []string{"movie", "show"}},
 		{"id": "blocked", "title": "Fix blocked imports" + count, "file": "blocked.html", "sidebar": side},
 	}
 }

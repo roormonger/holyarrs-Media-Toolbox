@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
 )
 
 // ExternalSub is a subtitle file that sits next to a video (or in its Subs folder) instead of

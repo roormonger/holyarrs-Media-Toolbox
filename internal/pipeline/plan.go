@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
 )
 
 // Skip reasons.

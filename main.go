@@ -1,4 +1,4 @@
-// The transcode plugin: it re-encodes video and tidies audio and subtitle
+// The Media Toolbox plugin: it re-encodes video and tidies audio and subtitle
 // tracks, for new downloads before HolyArrs imports them, or by hand.
 package main
 

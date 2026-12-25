@@ -1,9 +1,9 @@
 package pipeline
 
 import (
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
-	names "github.com/roormonger/holyarrs-Media-Transcoder/internal/lang"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
+	names "github.com/roormonger/holyarrs-Media-Toolbox/internal/lang"
 )
 
 // Rename is a chapter's new name, by its place in the file.

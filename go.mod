@@ -1,4 +1,4 @@
-module github.com/roormonger/holyarrs-Media-Transcoder
+module github.com/roormonger/holyarrs-Media-Toolbox
 
 go 1.27
 

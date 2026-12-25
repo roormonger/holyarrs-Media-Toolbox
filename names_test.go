@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"testing"
 
-	config2 "github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/pipeline"
+	config2 "github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/pipeline"
 )
 
 func TestNamesAreTidiedWhenAsked(t *testing.T) {

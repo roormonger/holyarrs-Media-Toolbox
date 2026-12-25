@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/lang"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/pipeline"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/lang"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/pipeline"
 )
 
 // effect is one profile's say on one file. Tracks are named as the page names

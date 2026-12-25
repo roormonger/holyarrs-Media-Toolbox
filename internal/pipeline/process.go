@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/fsutil"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/store"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/fsutil"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/store"
 )
 
 // Request is one file to process.

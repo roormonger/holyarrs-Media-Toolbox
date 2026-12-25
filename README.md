@@ -1,4 +1,4 @@
-# Media Transcoder
+# Media Toolbox
 
 Re-encodes video and tidies audio and subtitle tracks, for new downloads before HolyArrs imports them, or by hand. Uses jellyfin-ffmpeg and glibc, carried inside the program. The probe, plan, encode and check code comes from [Balun](https://github.com/roormonger/balun).
 
@@ -72,24 +72,24 @@ Restart HolyArrs and look in its log. When it starts a plugin without the card, 
 
     sh build.sh
 
-The result is in `dist/transcode/`. ffmpeg and glibc are not kept here: they come from the Go module [holyarrs-ffmpeg-bundle](https://github.com/roormonger/holyarrs-ffmpeg-bundle), at the version `go.mod` names. It holds the official release files, unchanged, and lists their sources and SHA-256 in `SOURCES.md`.
+The result is in `dist/media-toolbox/`. ffmpeg and glibc are not kept here: they come from the Go module [holyarrs-ffmpeg-bundle](https://github.com/roormonger/holyarrs-ffmpeg-bundle), at the version `go.mod` names. It holds the official release files, unchanged, and lists their sources and SHA-256 in `SOURCES.md`.
 
 ## Install
 
-1. Copy `holyarrs-plugin.json` and `plugin` from `dist/transcode/` into `<config>/plugins/_dev/transcode/`.
-2. In HolyArrs, open Plugins, find Media Transcoder and choose Install from folder.
+1. Copy `holyarrs-plugin.json` and `plugin` from `dist/media-toolbox/` into `<config>/plugins/_dev/media-toolbox/`.
+2. In HolyArrs, open Plugins, find Media Toolbox and choose Install from folder.
 3. Give it the folders, as paths inside the HolyArrs container, and approve it:
    - **downloads**: the folder HolyArrs imports from. Working files go in a `.transcode` folder inside it.
    - **folder 1** to **folder 7**: optional. Media and output folders for manual jobs. Press Add folder to see them.
 4. To have it in the sidebar, switch on **In the sidebar** in the plugin's details.
-5. Open **Media Transcoder**, go to **Profiles** and check the Default profile.
+5. Open **Media Toolbox**, go to **Profiles** and check the Default profile.
 6. On **Jobs**, add an auto job. New downloads are only worked on if one matches.
 
 After a new build, copy the two files again and reload the plugin.
 
 ## Try it
 
-1. Open **Media Transcoder**, go to **Jobs**, choose **Run a file now**, pick a film and choose **Save to a folder**. Play the result.
+1. Open **Media Toolbox**, go to **Jobs**, choose **Run a file now**, pick a film and choose **Save to a folder**. Play the result.
 2. Then try **Replace the original** on a file you can lose.
 3. When you are happy, add an auto job on **Jobs**.
 
@@ -134,7 +134,7 @@ AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. A b
 
 ## A title's More menu
 
-On a movie or show, **More → Media Transcoder** lists its files. Reorder, remove, rename and re-tag
+On a movie or show, **More → Media Toolbox** lists its files. Reorder, remove, rename and re-tag
 audio and subtitle tracks, and choose whether to transcode. A show is listed by season, and one change
 can be applied to many episodes at once, with a preview. The result is checked before it replaces the
 file, and the original goes to the trash. Protected files and look-only Library folders are never

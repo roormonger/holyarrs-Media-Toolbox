@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
 )
 
 // showArr answers for one show with two episodes.

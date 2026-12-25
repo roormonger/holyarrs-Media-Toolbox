@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/config"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
 	"io/fs"
 
 	"context"

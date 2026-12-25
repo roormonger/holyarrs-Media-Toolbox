@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/pipeline"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/pipeline"
 )
 
 // listedMax is how many files HolyArrs sends: a list that long may be cut short.

@@ -1,10 +1,10 @@
 #!/bin/sh
-# Builds dist/transcode/: the two files HolyArrs' developer folder takes.
+# Builds dist/media-toolbox/: the two files HolyArrs' developer folder takes.
 set -eu
 cd "$(dirname "$0")"
 
 # ffmpeg and glibc come in through their own Go module, listed in go.mod.
-out=dist/transcode
+out=dist/media-toolbox
 mkdir -p "$out"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$out/plugin" .
 # The developer folder takes only the two files, so the logo goes in the manifest.

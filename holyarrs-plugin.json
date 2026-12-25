@@ -1,7 +1,7 @@
 {
-  "id": "transcode",
-  "name": "Media Transcoder",
-  "version": "0.10.0",
+  "id": "media-toolbox",
+  "name": "Media Toolbox",
+  "version": "0.11.0",
   "author": "roormonger",
   "description": "Re-encodes video and tidies audio and subtitle tracks, on import or by hand.",
   "icon_file": "icon.png",
@@ -13,11 +13,11 @@
     "Add an auto job for new downloads, or a manual job to run on a folder yourself.",
     "Follow progress on its Dashboard.",
     "Blocked imports lists downloads stopped over audio languages: correct the tracks, choose whether to transcode, then press Fix.",
-    "On a movie or show, choose More, then Media Transcoder, to change its tracks or transcode it."
+    "On a movie or show, choose More, then Media Toolbox, to change its tracks or transcode it."
   ],
   "developers": ["roormonger"],
-  "repo": "https://github.com/roormonger/holyarrs-Media-Transcoder",
-  "support_url": "https://github.com/roormonger/holyarrs-Media-Transcoder/issues",
+  "repo": "https://github.com/roormonger/holyarrs-Media-Toolbox",
+  "support_url": "https://github.com/roormonger/holyarrs-Media-Toolbox/issues",
   "support_email": "chief@regularsizechief.com",
   "licence": "AGPL-3.0",
   "min_app_version": "1.4.2",

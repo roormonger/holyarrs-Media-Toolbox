@@ -370,7 +370,7 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		return s.blockedPage(ctx, 0)
 	case "title":
 		if len(parts) == 1 {
-			return s.render(view{Title: "Media Transcoder", Tab: "jobs", Home: true})
+			return s.render(view{Title: "Media Toolbox", Tab: "jobs", Home: true})
 		}
 		if id, err := strconv.ParseInt(parts[1], 10, 64); err == nil && len(parts) == 2 {
 			return s.titlePage(ctx, id, nil, "")
@@ -616,7 +616,7 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 				}
 			}
 			if len(v.Links) == 0 {
-				v.Lines = append(v.Lines, "There is no folder to save to. On the Plugins page, give Media Transcoder a folder.")
+				v.Lines = append(v.Lines, "There is no folder to save to. On the Plugins page, give Media Toolbox a folder.")
 			}
 		} else if dir, ok := arg(3); ok && s.writable(dir) {
 			v.Lines = append(v.Lines, "In: "+dir)
@@ -668,7 +668,7 @@ func (s *site) folderPage(n int, saving bool, dir string) (int, []byte) {
 			v.Links = append(v.Links, link{Text: r.Path, Href: fmt.Sprintf("srcdir-%d-%d.html", n, s.id(r.Path)), Note: r.Name})
 		}
 		if len(v.Links) == 1 {
-			v.Lines = []string{"There is no folder to choose. On the Plugins page, give Media Transcoder a folder."}
+			v.Lines = []string{"There is no folder to choose. On the Plugins page, give Media Toolbox a folder."}
 		}
 		return s.render(v)
 	}

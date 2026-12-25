@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/lang"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/pipeline"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/lang"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/pipeline"
 )
 
 // bulkMax is how many files one request names; the page sends more in turns.

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/lang"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/pipeline"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/lang"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/pipeline"
 )
 
 var specRe = regexp.MustCompile(`^[A-Za-z0-9:.~_-]+$`)

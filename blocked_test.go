@@ -263,7 +263,7 @@ func TestBlockedImportsAreCounted(t *testing.T) {
 		}
 	}
 	r.s.count(ctx)
-	titles("Media Transcoder (1)", "Fix blocked imports (1)")
+	titles("Media Toolbox (1)", "Fix blocked imports (1)")
 	if !strings.Contains(r.page(t, "title-2.html"), `href="blocked-2.html"`) || !strings.Contains(r.page(t, "blocked-2.html"), "Film (2020)") || strings.Contains(r.page(t, "blocked-3.html"), "Film (2020)") {
 		t.Error("the title's own blocked download is not linked or filtered")
 	}
@@ -273,7 +273,7 @@ func TestBlockedImportsAreCounted(t *testing.T) {
 	r.page(t, "fix/5/9/0/0/a1d:eng.js")
 	r.work(t)
 	r.s.count(ctx)
-	titles("Media Transcoder", "Fix blocked imports")
+	titles("Media Toolbox", "Fix blocked imports")
 	if !strings.Contains(r.page(t, "jobs.html"), "Blocked imports</a>") {
 		t.Error("the tab still has a count")
 	}

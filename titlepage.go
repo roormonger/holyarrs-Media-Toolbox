@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/ffmpeg"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/lang"
-	"github.com/roormonger/holyarrs-Media-Transcoder/internal/pipeline"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/lang"
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/pipeline"
 )
 
 // editMax is how many files one page edits at once.
@@ -259,7 +259,7 @@ func (s *site) open(ctx context.Context, f *titleFile) {
 func (s *site) titlePage(ctx context.Context, id int64, picked []int64, note string) (int, []byte) {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
-	v := view{Title: "Media Transcoder", Tab: "jobs", Error: note, Links: []link{jobsBack}}
+	v := view{Title: "Media Toolbox", Tab: "jobs", Error: note, Links: []link{jobsBack}}
 	tv := &tracksView{Title: id, Languages: lang.Languages, Jobs: s.editStates(id), Originals: s.q.originalsNote()}
 	tv.Profiles, _ = s.q.profiles.all()
 	t, files, err := s.titleFiles(ctx, id)
