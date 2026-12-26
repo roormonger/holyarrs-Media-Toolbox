@@ -1,6 +1,6 @@
 # Media Toolbox
 
-Re-encodes video and tidies audio and subtitle tracks, for new downloads before HolyArrs imports them, or by hand. Uses jellyfin-ffmpeg and glibc, carried inside the program. The probe, plan, encode and check code comes from [Balun](https://github.com/roormonger/balun).
+Re-encodes video and tidies audio and subtitle tracks, for new downloads before HolyArrs imports them, or by hand. Uses BtbN's build of FFmpeg and glibc, carried inside the program. The probe, plan, encode and check code comes from [Balun](https://github.com/roormonger/balun).
 
 ## Needs
 
@@ -130,7 +130,7 @@ They make short clips with the machine's ffmpeg.
 
 ## License
 
-AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. A build also carries jellyfin-ffmpeg (GPL) and glibc and GCC libraries (LGPL, GPL with the runtime exception), which keep their own licenses; the module's `SOURCES.md` links their source code.
+AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. A build also carries FFmpeg as built by BtbN (GPL) and glibc and GCC libraries (LGPL, GPL with the runtime exception), which keep their own licenses; the module's `SOURCES.md` links their source code.
 
 ## A title's More menu
 
