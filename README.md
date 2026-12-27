@@ -1,6 +1,6 @@
 # Media Toolbox
 
-Re-encodes video and tidies audio and subtitle tracks, for new downloads before HolyArrs imports them, or by hand. Uses BtbN's build of FFmpeg and glibc, carried inside the program. The probe, plan, encode and check code comes from [Balun](https://github.com/roormonger/balun).
+Re-encodes video and tidies audio and subtitle tracks, for new downloads before HolyArrs imports them, or by hand. Uses its own build of FFmpeg, made with [BtbN's scripts](https://github.com/BtbN/FFmpeg-Builds), and Debian's glibc, both carried inside the program. The probe, plan, encode and check code comes from [Balun](https://github.com/roormonger/balun).
 
 ## Needs
 
@@ -72,7 +72,7 @@ Restart HolyArrs and look in its log. When it starts a plugin without the card, 
 
     sh build.sh
 
-The result is in `dist/media-toolbox/`. ffmpeg and glibc are not kept here: they come from the Go module [holyarrs-ffmpeg-bundle](https://github.com/roormonger/holyarrs-ffmpeg-bundle), at the version `go.mod` names. It holds the official release files, unchanged, and lists their sources and SHA-256 in `SOURCES.md`.
+The result is in `dist/media-toolbox/`. ffmpeg and glibc are not kept here: they come from the Go module [holyarrs-ffmpeg-bundle](https://github.com/roormonger/holyarrs-ffmpeg-bundle), at the version `go.mod` names. It holds Debian's library packages, unchanged, and an FFmpeg built by that repository's "Build FFmpeg" workflow from pinned versions, with NVIDIA's 13.0 codec headers so that older cards such as the GTX 10 series can encode. `SOURCES.md` lists where each file comes from and its SHA-256.
 
 ## Install
 
@@ -130,7 +130,7 @@ They make short clips with the machine's ffmpeg.
 
 ## License
 
-AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. A build also carries FFmpeg as built by BtbN (GPL) and glibc and GCC libraries (LGPL, GPL with the runtime exception), which keep their own licenses; the module's `SOURCES.md` links their source code.
+AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. A build also carries our FFmpeg build (GPL) and glibc and GCC libraries (LGPL, GPL with the runtime exception), which keep their own licenses; the module's `SOURCES.md` links their source code.
 
 ## A title's More menu
 
