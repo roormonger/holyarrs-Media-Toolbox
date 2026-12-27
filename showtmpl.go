@@ -262,5 +262,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
   count()
   states({{.Jobs}})
+
+  // Largest files links to one episode.
+  const asked = location.hash.match(/^#ep=(\d+)$/), one = asked && byId.get(asked[1])
+  if (one) {
+    for (const s of seasons) s.open = s.contains(one)
+    // Only it is ticked, so Bulk Change doesn't take the whole show by surprise.
+    for (const ep of all) pick(ep).checked = ep === one && !pick(one).disabled
+    count()
+    one.open = true
+    one.scrollIntoView({ block: 'start' })
+  }
 })
 </script>{{end}}`

@@ -54,6 +54,7 @@ type libraryFolder struct {
 
 type titleView struct {
 	ID         int64    `json:"id"`
+	Kind       string   `json:"kind"`
 	Name       string   `json:"name"`
 	Year       int      `json:"year"`
 	Overview   string   `json:"overview"`
@@ -70,10 +71,17 @@ type titleView struct {
 
 const answerMax = 32 << 20
 
+// titlesMax is for the list of titles, several KB each.
+const titlesMax = 256 << 20
+
 func (h *hub) get(ctx context.Context, path string, out any) error {
+	return h.getUpTo(ctx, path, answerMax, out)
+}
+
+func (h *hub) getUpTo(ctx context.Context, path string, max int64, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, raw, err := h.c.read(ctx, http.MethodGet, path, nil, answerMax)
+	_, raw, err := h.c.read(ctx, http.MethodGet, path, nil, max)
 	if err != nil {
 		return err
 	}
@@ -131,23 +139,39 @@ func (h *hub) download(ctx context.Context, id int64) (*info, error) {
 	return nil, fmt.Errorf("HolyArrs does not list download %d with a title", id)
 }
 
-// file is the title whose folder holds a Library file.
-func (h *hub) file(ctx context.Context, src string) *info {
+// allTitles is HolyArrs' list of titles, read again after five minutes.
+func (h *hub) allTitles(ctx context.Context) ([]titleView, error) {
 	h.mu.Lock()
 	titles, fresh := h.titles, time.Since(h.titlesAt) < 5*time.Minute
 	h.mu.Unlock()
-	if !fresh {
-		var out struct {
-			Titles []titleView `json:"titles"`
-		}
-		if err := h.get(ctx, "/api/v1/titles", &out); err != nil {
-			log.Printf("could not list the titles: %v", err)
-			return nil
-		}
-		titles = out.Titles
-		h.mu.Lock()
-		h.titles, h.titlesAt = titles, time.Now()
-		h.mu.Unlock()
+	if fresh {
+		return titles, nil
+	}
+	var out struct {
+		Titles []titleView `json:"titles"`
+	}
+	if err := h.getUpTo(ctx, "/api/v1/titles", titlesMax, &out); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	h.titles, h.titlesAt = out.Titles, time.Now()
+	h.mu.Unlock()
+	return out.Titles, nil
+}
+
+// forgetTitles has the list read again the next time it is asked for.
+func (h *hub) forgetTitles() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.titlesAt = time.Time{}
+}
+
+// file is the title whose folder holds a Library file.
+func (h *hub) file(ctx context.Context, src string) *info {
+	titles, err := h.allTitles(ctx)
+	if err != nil {
+		log.Printf("could not list the titles: %v", err)
+		return nil
 	}
 	where := filepath.ToSlash(src)
 	var best titleView

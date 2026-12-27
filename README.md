@@ -132,6 +132,10 @@ They make short clips with the machine's ffmpeg.
 
 AGPL-3.0; see `LICENSE`. The fonts in `fonts/` have their own license there. A build also carries our FFmpeg build (GPL) and glibc and GCC libraries (LGPL, GPL with the runtime exception), which keep their own licenses; the module's `SOURCES.md` links their source code.
 
+## Largest files
+
+The **Largest files** tab lists the files of each library under its own name, so every show's episodes are in one list, largest or smallest first, with a search. Choose one to open it on its title's page, where its tracks can be changed or it can be transcoded.
+
 ## A title's More menu
 
 On a movie or show, **More → Media Toolbox** lists its files. Reorder, remove, rename and re-tag
