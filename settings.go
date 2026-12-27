@@ -29,12 +29,10 @@ func (s settings) use() {
 	tidying.chapters.Store(s.ChapterNames)
 }
 
-// readSettings reads HOLYARRS_PLUGIN_SETTING_<KEY>. A missing or unusable
-// value falls back to its default.
-func readSettings(env func(string) string) settings {
-	get := func(key string) string {
-		return strings.TrimSpace(env("HOLYARRS_PLUGIN_SETTING_" + strings.ToUpper(key)))
-	}
+// readSettings reads the settings by key. A missing or unusable value falls
+// back to its default.
+func readSettings(value func(string) string) settings {
+	get := func(key string) string { return strings.TrimSpace(value(key)) }
 	number := func(key string, fallback, low, high int) int {
 		n, err := strconv.ParseFloat(get(key), 64)
 		if err != nil {

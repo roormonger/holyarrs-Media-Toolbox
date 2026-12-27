@@ -75,7 +75,7 @@ func (r Rule) watch() string {
 // for new downloads that matches wins.
 func (r Rule) lane() string { return r.Type + "/" + r.watch() }
 
-// rules is the saved jobs and the files-at-once choice made on the dashboard.
+// rules is the saved jobs.
 type rules struct {
 	file string
 
@@ -83,10 +83,6 @@ type rules struct {
 	data struct {
 		Rules  []Rule `json:"rules"`
 		NextID int    `json:"next_id"`
-		// AtOnce is what the Dashboard chose before settings.json, while the
-		// plugin setting was still AtOnceFor. Only read, to carry it over.
-		AtOnce    int `json:"at_once,omitempty"`
-		AtOnceFor int `json:"at_once_for,omitempty"`
 	}
 }
 
@@ -231,15 +227,6 @@ func (r *rules) match(kind string, folders []int64, unknown bool) (Rule, bool, e
 		return x, true, nil
 	}
 	return Rule{}, false, nil
-}
-
-func (r *rules) atOnce(setting int) int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.data.AtOnce > 0 && r.data.AtOnceFor == setting {
-		return r.data.AtOnce
-	}
-	return setting
 }
 
 const atOnceMax = 8

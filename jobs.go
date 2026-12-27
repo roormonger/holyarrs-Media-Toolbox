@@ -280,17 +280,9 @@ func (q *jobs) apply(s settings) {
 	}
 }
 
-// keep has the settings saved in p. The first time, the number of jobs at once
-// is the one chosen on the Dashboard, which used to be kept apart.
+// keep has the settings saved in p.
 func (q *jobs) keep(p *prefs) {
 	q.prefs = p
-	chosen := map[string]string{}
-	if p.fresh {
-		chosen["at_once"] = strconv.Itoa(q.rules.atOnce(p.settings().AtOnce))
-	}
-	if err := p.put(chosen); err != nil {
-		log.Printf("could not save the settings: %v", err)
-	}
 	q.apply(p.settings())
 }
 

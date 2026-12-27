@@ -48,11 +48,7 @@ func write(t *testing.T, path, text string) {
 }
 
 func testSettings(extra map[string]string) settings {
-	values := map[string]string{}
-	for k, v := range extra {
-		values[k] = v
-	}
-	return readSettings(func(k string) string { return values[strings.TrimPrefix(k, "HOLYARRS_PLUGIN_SETTING_")] })
+	return readSettings(func(key string) string { return extra[strings.ToUpper(key)] })
 }
 
 type rig struct {
@@ -89,9 +85,11 @@ func newRig(t *testing.T, extra map[string]string) *rig {
 		t.Fatal(err)
 	}
 	q := newJobs(tools, testSettings(extra), folders, saved, filepath.Join(dir, "jobs.json"))
-	q.keep(openPrefs(filepath.Join(dir, "settings.json"), func(name string) string {
-		return extra[strings.TrimPrefix(name, "HOLYARRS_PLUGIN_SETTING_")]
-	}))
+	kept := openPrefs(filepath.Join(dir, "settings.json"))
+	for k, v := range extra {
+		kept.data.Values[strings.ToLower(k)] = v
+	}
+	q.keep(kept)
 	// New downloads are only worked on by an auto job.
 	q.rules.put(Rule{Name: "All", Type: ruleAuto, Enabled: true, Profile: 1})
 	return &rig{q: q, folders: folders, s: &site{q: q, roots: []root{

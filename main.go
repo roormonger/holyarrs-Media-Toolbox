@@ -151,7 +151,7 @@ func main() {
 	if c.target == "" || data == "" {
 		log.Fatal("run this inside HolyArrs")
 	}
-	kept := openPrefs(filepath.Join(data, "settings.json"), os.Getenv)
+	kept := openPrefs(filepath.Join(data, "settings.json"))
 	set := kept.settings()
 	byName, roots := folders(os.Getenv)
 	if byName[downloadsFolder] == "" {

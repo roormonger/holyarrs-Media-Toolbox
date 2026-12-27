@@ -1,11 +1,11 @@
 {
   "id": "media-toolbox",
   "name": "Media Toolbox",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "author": "roormonger",
-  "description": "Re-encodes video and tidies audio and subtitle tracks, on import or by hand.",
+  "description": "Transcode video, tidy audio and subtitles.",
   "icon_file": "icon.png",
-  "long_description": "Re-encodes video and tidies audio and subtitle tracks, on import or by hand.\nBefore you approve, add every folder it needs: your download mount, and each mount where finished files should go. Press Add folder to see them all.",
+  "long_description": "Transcode video, tidy audio and subtitles.\nBefore you approve, add every folder it needs: your download mount, and each mount where finished files should go. Press Add folder to see them all.",
   "category": "Library",
   "how_it_works": [
     "Install it and give it your download folder, plus any folders you want to work on.",
@@ -35,14 +35,5 @@
     ],
     "actions": ["pages.add", "system.gpu", "sources.import-check", "sources.import-replace", "library.read", "library.change", "library.artwork.read", "downloads.read", "downloads.decisions.read", "files.folders.read", "files.import.change"]
   },
-  "resources": { "memory_mib": 4096, "cpus": 4, "processes": 1024 },
-  "settings": [
-    {"key": "on_failure", "label": "If a download cannot be processed", "type": "select", "default": "import the original", "options": ["import the original", "hold for review"]},
-    {"key": "at_once", "label": "Files processed at once", "type": "number", "default": 1},
-    {"key": "keep_jobs", "label": "Finished jobs to keep in the list", "type": "number", "default": 200},
-    {"key": "keep_originals", "label": "Keep replaced originals for (days)", "type": "number", "default": 14, "help": "They wait in .transcode-trash at the top of their folder. 0 deletes them at once."},
-    {"key": "track_names", "label": "Track names", "type": "select", "default": "Leave as is", "options": ["Leave as is", "Tidy up"], "help": "Tidy up: a name in another language, such as Inglés DD+ 5.1, becomes English DD+ 5.1. Names it does not fully understand stay."},
-    {"key": "chapter_names", "label": "Chapter names", "type": "select", "default": "Leave as is", "options": ["Leave as is", "Tidy up"], "help": "Tidy up: numbered chapters in another language, such as Capítulo 01, become Chapter 1. Real chapter titles stay."},
-    {"key": "log_steps", "label": "Write every step to the plugin log", "type": "toggle", "default": false, "help": "Off: only problems and results."}
-  ]
+  "resources": { "memory_mib": 4096, "cpus": 4, "processes": 1024 }
 }

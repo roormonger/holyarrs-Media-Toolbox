@@ -68,7 +68,7 @@ func TestNamesAreTidiedWhenAsked(t *testing.T) {
 	// Off: chapters and names are carried over as they are.
 	run("a0", "Inglés DD 2.0", "Capítulo 01", "The heist")
 	readSettings(func(k string) string {
-		return map[string]string{"HOLYARRS_PLUGIN_SETTING_TRACK_NAMES": "Tidy up", "HOLYARRS_PLUGIN_SETTING_CHAPTER_NAMES": "Tidy up"}[k]
+		return map[string]string{"track_names": "Tidy up", "chapter_names": "Tidy up"}[k]
 	}).use()
 	t.Cleanup(func() { (settings{}).use() })
 	// A chosen plan keeps the name the editor sent; chapters follow the setting.

@@ -109,7 +109,7 @@ After a new build, copy the two files again and reload the plugin.
 - A profile has the choices of Balun's profile page.
 - Subtitle files beside a video are copied along as they are. A profile can instead keep only those in its languages, embed the text ones in the video, or keep none. The source files are never deleted.
 - The container can be MKV, MP4 or the same as the source, where anything but MKV and MP4 becomes MKV.
-- **Settings** holds what applies to the whole plugin: what to do when a download cannot be processed, files at once, job history, how long replaced originals are kept, track and chapter names, and logging. Saving takes effect at once, without a restart. Files at once can also be changed on the Dashboard. HolyArrs' plugin settings dialog has the same choices for now: one changed there is taken over when the plugin restarts. The dialog's copy will be removed in a later version.
+- **Settings** holds what applies to the whole plugin: what to do when a download cannot be processed, files at once, job history, how long replaced originals are kept, track and chapter names, and logging. Saving takes effect at once, without a restart. Files at once can also be changed on the Dashboard.
 - The plugin reads titles, downloads, Library folders and artwork from HolyArrs, to match jobs and to draw the Dashboard.
 - A plugin page may not send a form, so the profile editor passes its values to the plugin in the address of the next page. This relies on HolyArrs letting a page navigate itself.
 
