@@ -1,7 +1,7 @@
 {
   "id": "media-toolbox",
   "name": "Media Toolbox",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "author": "roormonger",
   "description": "Transcode video, tidy audio and subtitles.",
   "icon_file": "icon.png",

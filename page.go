@@ -124,6 +124,7 @@ type view struct {
 	Count   int // blocked imports, for the tab
 	Edit    *tracksView
 	Home    bool // the title page opened without a title
+	Sizes   bool // the Largest files list
 	Detail  *jobDetail
 	Run     *runView
 	Bin     *trashView
@@ -224,8 +225,8 @@ const named = () => { try { const o = JSON.parse(window.name); if (o && typeof o
 {{template "expiry" life}}
 </script>
 <style>{{style}}</style>
+{{if .Tab}}<nav class="seg"><a href="index.html"{{if eq .Tab "dash"}} class="on" aria-current="page"{{end}}>Dashboard</a><a href="jobs.html"{{if eq .Tab "jobs"}} class="on" aria-current="page"{{end}}>Jobs</a><a href="profiles.html"{{if eq .Tab "profiles"}} class="on" aria-current="page"{{end}}>Profiles</a><a href="blocked.html"{{if eq .Tab "blocked"}} class="on" aria-current="page"{{end}}>Blocked imports{{if .Count}} ({{.Count}}){{end}}</a><a href="sizes.html"{{if eq .Tab "sizes"}} class="on" aria-current="page"{{end}}>Largest files</a><a href="trash.html"{{if eq .Tab "trash"}} class="on" aria-current="page"{{end}}>Trash</a><a href="settings.html"{{if eq .Tab "settings"}} class="on" aria-current="page"{{end}}>Settings</a></nav>{{end}}
 <main{{if .Dash}} class="broad"{{end}}>
-{{if .Tab}}<nav class="seg"><a href="index.html"{{if eq .Tab "dash"}} class="on" aria-current="page"{{end}}>Dashboard</a><a href="jobs.html"{{if eq .Tab "jobs"}} class="on" aria-current="page"{{end}}>Jobs</a><a href="profiles.html"{{if eq .Tab "profiles"}} class="on" aria-current="page"{{end}}>Profiles</a><a href="blocked.html"{{if eq .Tab "blocked"}} class="on" aria-current="page"{{end}}>Blocked imports{{if .Count}} ({{.Count}}){{end}}</a><a href="trash.html"{{if eq .Tab "trash"}} class="on" aria-current="page"{{end}}>Trash</a><a href="settings.html"{{if eq .Tab "settings"}} class="on" aria-current="page"{{end}}>Settings</a></nav>{{end}}
 {{range .Back}}<div><a class="back" href="{{.Href}}">{{.Text}}</a></div>{{end}}
 <h1>{{.Title}}</h1>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
@@ -241,7 +242,7 @@ const named = () => { try { const o = JSON.parse(window.name); if (o && typeof o
 {{with .Form}}{{template "form" .}}{{end}}
 {{with .Prefs}}{{template "settings" .}}{{end}}
 {{with .Editor}}{{template "rule" .}}{{end}}
-{{with .Bin}}{{template "bin" .}}{{end}}{{with .Blocked}}{{template "blocked" .}}{{end}}{{with .Edit}}{{template "edit" .}}{{end}}{{if .Home}}{{template "titlehome"}}{{end}}
+{{with .Bin}}{{template "bin" .}}{{end}}{{with .Blocked}}{{template "blocked" .}}{{end}}{{with .Edit}}{{template "edit" .}}{{end}}{{if .Home}}{{template "titlehome"}}{{end}}{{if .Sizes}}{{template "sizes"}}{{end}}
 {{with .Run}}{{template "run" .}}{{end}}{{with .Dash}}{{template "dash" .}}{{end}}{{with .Detail}}{{template "detail" .}}{{end}}
 {{if .Log}}<div class="card"><pre>{{range .Log}}{{.}}
 {{end}}</pre></div>{{end}}
@@ -250,7 +251,7 @@ const named = () => { try { const o = JSON.parse(window.name); if (o && typeof o
 // The search a file was opened from, for the way back to it.
 if (location.hash.startsWith('#q=')) document.querySelectorAll('a.back[href="roots.html"]').forEach((a) => { a.hash = location.hash })
 </script>
-` + formTmpl + ruleTmpl + dashTmpl + blockedTmpl + fxShared + titleTmpl + showTmpl + findTmpl + detailTmpl + runTmpl + trashTmpl + settingsTmpl + expiryScript))
+` + formTmpl + ruleTmpl + dashTmpl + blockedTmpl + fxShared + titleTmpl + showTmpl + findTmpl + detailTmpl + runTmpl + trashTmpl + sizesTmpl + settingsTmpl + expiryScript))
 
 func (s *site) render(v view) (int, []byte) {
 	if v.Tab == "" && v.Go == "" {
@@ -300,6 +301,9 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 				return http.StatusNotFound, nil
 			}
 			return editScript(s.editStates(n))
+		}
+		if from, ok := strings.CutPrefix(script, "sizes/"); ok {
+			return s.sizesRequest(ctx, from)
 		}
 		if query, ok := strings.CutPrefix(script, "find/"); ok {
 			return s.findRequest(query)
@@ -361,6 +365,8 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 	}
 
 	switch parts[0] {
+	case "sizes":
+		return s.render(view{Title: "Largest files", Tab: "sizes", Sizes: true})
 	case "profiles":
 		return s.profileList("")
 	case "blocked":
