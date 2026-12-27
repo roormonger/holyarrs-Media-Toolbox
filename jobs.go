@@ -79,6 +79,9 @@ type Job struct {
 	Key   string   `json:"key,omitempty"`
 	Base  string   `json:"base,omitempty"`
 	Files []string `json:"files,omitempty"`
+	// Extra are videos under Base that HolyArrs would not import. They are
+	// handed back as they are.
+	Extra []string `json:"extra,omitempty"`
 	// Ready is the finished folder under the work folder, Videos its encodes.
 	Ready  string    `json:"ready,omitempty"`
 	Videos []string  `json:"videos,omitempty"`
@@ -484,7 +487,7 @@ func (q *jobs) take(ctx context.Context) (*Job, context.Context) {
 		if j.Pack || j.State != stateQueued || !j.open(time.Now()) {
 			continue
 		}
-		jctx, cancel := context.WithCancel(ctx)
+		jctx, cancel := context.WithCancel(context.WithValue(ctx, patient{}, true))
 		q.cancel[j.ID] = cancel
 		j.State, j.Message, j.Progress = stateRunning, "starting", 0
 		j.Started, j.Results = time.Now(), nil
@@ -546,7 +549,9 @@ func (q *jobs) process(ctx context.Context, j *Job) {
 		q.stats.add(j)
 	}
 	q.save()
-	q.noteDone(j, before)
+	if !errors.Is(err, errChanged) { // what is there now has not been looked at yet
+		q.noteDone(j, before)
+	}
 	if j.Fix != nil && q.fixed != nil {
 		q.fixed()
 	}
@@ -726,7 +731,7 @@ func (q *jobs) processDownload(ctx context.Context, j *Job) (string, string, err
 	q.mu.Lock()
 	j.Message = "copying the unchanged files"
 	q.mu.Unlock()
-	for _, rel := range j.Files {
+	for _, rel := range slices.Concat(j.Files, j.Extra) {
 		if encodedFrom[rel] || left[rel] {
 			continue
 		}
@@ -823,7 +828,7 @@ func (q *jobs) finish(ctx context.Context, p *Job) {
 			renamed[stemOf(k.Part)] = stemOf(k.Out)
 		}
 	}
-	files, types := slices.Clone(p.Files), q.choices(p).types()
+	files, extra, types := slices.Clone(p.Files), slices.Clone(p.Extra), q.choices(p).types()
 	q.mu.Unlock()
 
 	end := func(state, message string) {
@@ -853,7 +858,7 @@ func (q *jobs) finish(ctx context.Context, p *Job) {
 		end(stateSkipped, "no file needed a change")
 		return
 	}
-	for _, rel := range files {
+	for _, rel := range slices.Concat(files, extra) {
 		if encodedFrom[rel] || left[rel] {
 			continue
 		}
@@ -921,6 +926,7 @@ func stemOf(rel string) string { return strings.TrimSuffix(rel, filepath.Ext(rel
 
 func (q *jobs) processFile(ctx context.Context, j *Job) (string, string, error) {
 	start := time.Now()
+	was := signature(j.Src)
 	// allowed asks whether the file may be replaced, and marks the job when it
 	// may not.
 	allowed := func() (string, error) {
@@ -974,6 +980,9 @@ func (q *jobs) processFile(ctx context.Context, j *Job) (string, string, error) 
 		if why, err := allowed(); why != "" || err != nil {
 			return stateSkipped, why, err
 		}
+		if signature(j.Src) != was {
+			return "", "", errChanged
+		}
 		kept := ""
 		if q.conf().KeepDays > 0 {
 			var err error
@@ -981,7 +990,7 @@ func (q *jobs) processFile(ctx context.Context, j *Job) (string, string, error) 
 				return "", "", fmt.Errorf("could not keep the original, so it was not replaced: %w", err)
 			}
 		}
-		if err := replaceFile(res.TempPath, j.Src, to); err != nil {
+		if err := swapFile(ctx, res.TempPath, j.Src, to, was); err != nil {
 			if kept != "" && exists(j.Src) {
 				_ = os.Remove(kept)
 			}
@@ -998,7 +1007,7 @@ func (q *jobs) processFile(ctx context.Context, j *Job) (string, string, error) 
 	if exists(to) {
 		return "", "", fmt.Errorf("%s is already there; nothing was overwritten", to)
 	}
-	if err := publish(res.TempPath, to); err != nil {
+	if err := publishIf(ctx, res.TempPath, to, ctx.Err); err != nil {
 		return "", "", err
 	}
 	keep()
@@ -1078,27 +1087,63 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// publish puts a finished file at to. It arrives there under a hidden name
-// first, so nothing ever sees half a file.
+// publish puts a finished file at to.
 func publish(from, to string) error {
-	tmp := filepath.Join(filepath.Dir(to), ".transcode-"+filepath.Base(to)+".part")
-	if err := move(from, tmp); err != nil {
+	return publishIf(context.Background(), from, to, func() error { return nil })
+}
+
+// publishIf is publish with a last question right before to is written. On one
+// disk that is a rename. From another disk the file is copied under a hidden
+// name first, so nothing ever sees half a file. from stays until to is there:
+// it can be the only copy there is.
+func publishIf(ctx context.Context, from, to string, still func() error) error {
+	if err := still(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, to); err != nil {
+	if err := os.MkdirAll(filepath.Dir(to), 0o777); err != nil {
+		return err
+	}
+	if os.Rename(from, to) == nil {
+		return nil
+	}
+	tmp := filepath.Join(filepath.Dir(to), ".transcode-"+filepath.Base(to)+".part")
+	if st, err := os.Stat(tmp); err == nil && time.Since(st.ModTime()) > time.Minute {
+		_ = os.Remove(tmp) // left by a copy that was cut off
+	}
+	if err := copyFile(ctx, from, tmp); err != nil {
+		return err
+	}
+	err := still()
+	if err == nil {
+		err = os.Rename(tmp, to)
+	}
+	if err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
+	_ = os.Remove(from) // to is in place, so a leftover is no failure
 	return nil
 }
+
+var errChanged = errors.New("the file changed while the new one was being made, so it was not replaced")
 
 // replaceFile puts the encode at to and removes src. src is only removed once
 // the new file is in place.
 func replaceFile(from, src, to string) error {
+	return swapFile(context.Background(), from, src, to, signature(src))
+}
+
+// swapFile is replaceFile for a job that began when src had the signature was.
+func swapFile(ctx context.Context, from, src, to, was string) error {
 	if to != src && exists(to) {
 		return fmt.Errorf("%s is already there; the original was not replaced", to)
 	}
-	if err := publish(from, to); err != nil {
+	if err := publishIf(ctx, from, to, func() error {
+		if ctx.Err() == nil && signature(src) != was {
+			return errChanged
+		}
+		return ctx.Err()
+	}); err != nil {
 		return err
 	}
 	if to == src {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
 	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
+	names "github.com/roormonger/holyarrs-Media-Toolbox/internal/lang"
 )
 
 // Audio modes of an output track.
@@ -81,6 +82,11 @@ func bestTrack(c []ffmpeg.Stream) ffmpeg.Stream {
 // many channels, else the nearest one with more (to be downmixed). ok is false when the
 // source has nothing at or above it.
 func pickSource(tracks []ffmpeg.Stream, want int) (src ffmpeg.Stream, exact, ok bool) {
+	if main := slices.DeleteFunc(slices.Clone(tracks), func(s ffmpeg.Stream) bool {
+		return isCommentary(s) || slices.Contains(s.Flags, "visual_impaired")
+	}); len(main) > 0 {
+		tracks = main
+	}
 	var same []ffmpeg.Stream
 	nearest := 0
 	for _, s := range tracks {
@@ -131,9 +137,11 @@ func languageGroups(kept []ffmpeg.Stream, order []string) [][]ffmpeg.Stream {
 	var langs []string
 	done := map[string]bool{}
 	for _, l := range order {
-		if _, ok := byLang[l]; ok && l != "und" && !done[l] {
-			langs = append(langs, l)
-			done[l] = true
+		for _, have := range seen {
+			if have != "und" && !done[have] && names.SameLanguage(have, l) {
+				langs = append(langs, have)
+				done[have] = true
+			}
 		}
 	}
 	for _, l := range seen { // languages kept only because nothing matched the list
@@ -147,6 +155,13 @@ func languageGroups(kept []ffmpeg.Stream, order []string) [][]ffmpeg.Stream {
 			langs = []string{"und"}
 		}
 	}
+	extra := func(l string) int { // 1 for a language that only has a commentary: it comes last
+		if slices.ContainsFunc(byLang[l], func(s ffmpeg.Stream) bool { return !isCommentary(s) }) {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(langs, func(a, b string) int { return extra(a) - extra(b) })
 	out := make([][]ffmpeg.Stream, 0, len(langs))
 	for _, l := range langs {
 		out = append(out, byLang[l])
@@ -254,7 +269,7 @@ func defaultAudio(out []AudioOut, wantDefault []bool, src []ffmpeg.Stream, p con
 	in := func(l string) []int {
 		var at []int
 		for i, a := range out {
-			if l == "" || a.Lang == l {
+			if l == "" || names.SameLanguage(a.Lang, l) {
 				at = append(at, i)
 			}
 		}
@@ -269,18 +284,17 @@ func defaultAudio(out []AudioOut, wantDefault []bool, src []ffmpeg.Stream, p con
 		choices = in("")
 	}
 	if !p.Copy {
-		// A commentary is not what players should start with while an
-		// unlabelled track that is not one is there.
+		// A commentary is not what players should start with while a track that
+		// is not one is there.
 		original := map[int]ffmpeg.Stream{}
 		for _, s := range src {
 			original[s.Index] = s
 		}
 		commentary := func(i int) bool { return isCommentary(original[out[i].SrcIndex]) }
-		if und := slices.DeleteFunc(in("und"), commentary); len(und) > 0 {
-			if others := slices.DeleteFunc(slices.Clone(choices), commentary); len(others) > 0 {
-				choices = others
-			} else {
-				choices = und
+		for _, among := range [][]int{choices, in("und"), in("")} {
+			if film := slices.DeleteFunc(slices.Clone(among), commentary); len(film) > 0 {
+				choices = film
+				break
 			}
 		}
 		for _, i := range choices {

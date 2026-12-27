@@ -563,7 +563,7 @@ func (q *jobs) processEdit(ctx context.Context, j *Job) (string, string, error) 
 			return "", "", fmt.Errorf("could not keep the original, so it was not replaced: %w", err)
 		}
 	}
-	if err := replaceFile(res.TempPath, j.Src, to); err != nil {
+	if err := swapFile(ctx, res.TempPath, j.Src, to, before); err != nil {
 		if kept != "" && exists(j.Src) {
 			_ = os.Remove(kept)
 		}
@@ -639,10 +639,13 @@ func (s *site) restore(ctx context.Context, id int) (title int64, err error) {
 		return title, fmt.Errorf("could not keep the current file, so nothing was changed: %w", err)
 	}
 	if err := replaceFile(e.Kept, e.Out, job.Src); err != nil {
-		_ = os.Remove(aside)
+		if exists(e.Out) {
+			_ = os.Remove(aside)
+		}
 		return title, err
 	}
 	_ = os.Remove(e.Kept + trashNote)
+	s.q.rules.leave(job.Src)
 	noteKept(aside, e.Out, job.Src)
 	s.q.mu.Lock()
 	for _, j := range s.q.list {

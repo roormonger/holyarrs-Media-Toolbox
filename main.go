@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -161,6 +162,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	debug.FreeOSMemory() // unpacking took about 250 MiB
 	saved, err := openProfiles(filepath.Join(data, "profiles.json"))
 	if err != nil {
 		log.Fatal(err)

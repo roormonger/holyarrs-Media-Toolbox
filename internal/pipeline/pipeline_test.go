@@ -250,8 +250,8 @@ func TestBuildArgs(t *testing.T) {
 		"-hwaccel cuda -i in.mp4", "-map 0:0 -map 0:1 -map 0:1 -map 0:2",
 		"-c:v hevc_nvenc -preset p5 -rc constqp -qp 22 -profile:v main -pix_fmt yuv420p",
 		"-c:a:0 aac -b:a:0 192k -filter:a:0 pan=stereo|FL=0.5*FC+0.707*FL+0.707*SL", // 5.1(side) uses side channels
-		"-metadata:s:a:0 title=English Stereo (AAC)", "-disposition:a:0 default", "-c:a:1 copy", "-disposition:a:1 0",
-		"-c:s:0 copy", "-disposition:s:0 0", "-map_chapters 0",
+		"-metadata:s:a:0 title=English Stereo (AAC)", "-disposition:a:0 +default", "-c:a:1 copy", "-disposition:a:1 -default",
+		"-c:s:0 copy", "-disposition:s:0 -default-forced", "-map_chapters 0",
 	} {
 		if !strings.Contains(args, want) {
 			t.Errorf("missing %q in\n%s", want, args)

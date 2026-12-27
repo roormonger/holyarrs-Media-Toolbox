@@ -140,7 +140,9 @@ func loadTools() (*ffmpeg.Tools, error) {
 		return nil, fmt.Errorf("unpack the libraries: %w", err)
 	}
 	ffmpeg.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		return exec.CommandContext(ctx, ld, append([]string{"--library-path", dir + ":" + bundle.SystemDirs, name}, args...)...)
+		cmd := exec.CommandContext(ctx, ld, append([]string{"--library-path", dir + ":" + bundle.SystemDirs, name}, args...)...)
+		cmd.Env = ffmpeg.Env()
+		return cmd
 	}
 	return &ffmpeg.Tools{FFmpeg: enc, FFprobe: probe}, nil
 }

@@ -25,6 +25,7 @@ type hub struct {
 	mu       sync.Mutex
 	titles   []titleView
 	titlesAt time.Time
+	next     time.Time // when a job may ask HolyArrs again
 }
 
 // info is what HolyArrs knows about the title a job works on.
@@ -71,14 +72,38 @@ type titleView struct {
 const answerMax = 32 << 20
 
 func (h *hub) get(ctx context.Context, path string, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	_, raw, err := h.c.read(ctx, http.MethodGet, path, nil, answerMax)
-	if err != nil {
-		return err
+	// HolyArrs answers a plugin 600 times a minute, its pages included. A job can
+	// wait: it asks 500 times a minute at most, so the pages keep working.
+	job := ctx.Value(patient{}) != nil
+	for again := time.Duration(0); ; again = 5 * time.Second {
+		if job {
+			h.mu.Lock()
+			if now := time.Now(); h.next.Before(now) {
+				h.next = now
+			}
+			wait := time.Until(h.next) + again
+			h.next = h.next.Add(120 * time.Millisecond)
+			h.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(wait):
+			}
+		}
+		one, cancel := context.WithTimeout(ctx, 30*time.Second)
+		status, raw, err := h.c.read(one, http.MethodGet, path, nil, answerMax)
+		cancel()
+		if err == nil {
+			return json.Unmarshal(raw, out)
+		}
+		if !job || status != http.StatusTooManyRequests {
+			return err
+		}
 	}
-	return json.Unmarshal(raw, out)
 }
+
+// patient marks the context of a job, which may wait for HolyArrs.
+type patient struct{}
 
 // folders are the Library folders that hold movies or shows.
 func (h *hub) folders(ctx context.Context) ([]libraryFolder, error) {
@@ -126,7 +151,21 @@ func (h *hub) download(ctx context.Context, id int64) (*info, error) {
 		if len(out.Folders) == 0 && t.Folder != 0 {
 			out.Folders = []int64{t.Folder}
 		}
-		return out, nil
+		if len(out.Folders) > 0 {
+			return out, nil
+		}
+		// HolyArrs leaves the Library folders out of a title it shows a plugin;
+		// the list of the title's files names them.
+		_, versions, err := h.copies(ctx, row.TitleID)
+		for _, v := range versions {
+			if v.FolderID != 0 && (row.Version == "" || row.Version == v.Label) {
+				out.Folders = append(out.Folders, v.FolderID)
+			}
+		}
+		if err == nil && len(out.Folders) == 0 {
+			err = errNoFolder
+		}
+		return out, err
 	}
 	return nil, fmt.Errorf("HolyArrs does not list download %d with a title", id)
 }

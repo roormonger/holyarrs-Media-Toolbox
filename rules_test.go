@@ -25,8 +25,11 @@ func fakeHolyArrs(t *testing.T, r *rig, titleDir string) *hub {
 		case "/api/v1/downloads/view":
 			out = map[string]any{"downloads": []any{map[string]any{"id": 1, "title_id": 40, "version": "Default"}}}
 		case "/api/v1/titles/40":
-			out = map[string]any{"id": 40, "name": "Film", "year": 2020, "overview": "About a film.", "library_folder_id": 2,
-				"artwork": []string{"/api/v1/artwork/p.jpg"}, "versions": []any{map[string]any{"label": "Default", "library_folder_id": 2}}}
+			// HolyArrs leaves the Library folders out for a plugin.
+			out = map[string]any{"id": 40, "name": "Film", "year": 2020, "overview": "About a film.",
+				"artwork": []string{"/api/v1/artwork/p.jpg"}, "versions": []any{map[string]any{"label": "Default", "library_folder_id": 0}}}
+		case "/api/v1/titles/40/copies":
+			out = map[string]any{"versions": []any{map[string]any{"id": 1, "label": "Default", "library_folder_id": 2}}}
 		case "/api/v1/titles":
 			out = map[string]any{"titles": []any{map[string]any{"id": 40, "name": "Film", "folder_path": titleDir}}}
 		case "/api/v1/library-folders":

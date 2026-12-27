@@ -169,9 +169,15 @@ func (s *site) putBack(ctx context.Context, t trashed, seen string) error {
 		return err
 	}
 	if err := publish(t.Kept, t.Original); err != nil {
+		for i, p := range there {
+			if exists(p) {
+				_ = os.Remove(aside[i])
+			}
+		}
 		return err
 	}
 	_ = os.Remove(t.Kept + trashNote)
+	s.q.rules.leave(t.Original)
 	for i, p := range there {
 		noteKept(aside[i], p, t.Original)
 		if p != t.Original {

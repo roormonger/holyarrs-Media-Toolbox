@@ -463,11 +463,12 @@ const ruleTmpl = `{{define "rule"}}{{$manual := eq .R.Type "manual"}}<form id="r
 <label>Name<input type="text" name="name" maxlength="60" value="{{.R.Name}}"></label>
 <label>Profile<select name="profile">{{template "options" .Profiles}}</select></label>
 {{if not $manual}}<label class="check"><input type="checkbox" name="enabled"{{if .R.Enabled}} checked{{end}}> On</label>
-{{end}}</fieldset>
+{{end}}<p class="all note">A profile that lists languages removes the audio and subtitles in every other language from the new file.</p></fieldset>
 <fieldset><legend>Source</legend>
 <div class="all split"><div class="col">
 {{if $manual}}<input type="hidden" name="watch" value="folder">{{else}}<label>From<select name="watch">{{template "options" .Watches}}</select></label>
 <p class="note" data-watch="downloads">Tick nothing to match everything.</p>
+<p class="note" data-watch="downloads">HolyArrs imports the new file in place of the download, and normally deletes a Usenet download afterwards. There is then no original to go back to.</p>
 <div class="group" data-watch="downloads"><b>Media type</b>{{range .Media}}<label class="check"><input type="checkbox" data-list="media" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>
 <div class="group" data-watch="downloads"><b>Library folder</b>{{if .NoList}}<p class="error">{{.NoList}}</p>{{end}}{{range .Folders}}<label class="check"><input type="checkbox" data-list="folders" data-kind="{{.Kind}}" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}</div>{{end}}
 <div class="group" data-watch="folder"><b>Folder</b><input type="hidden" name="sources" value="{{.SourceList}}">

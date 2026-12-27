@@ -599,14 +599,15 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 			return s.render(gone)
 		}
 		run := s.runFile(ctx, src, chosen, videosIn(src, chosen.types()))
-		run.Warn = []string{"The original is " + s.q.originalsNote()}
-		run.Actions = []link{{Text: "Start: replace the original", Href: fmt.Sprintf("replace-%s-%d.html", parts[1], chosen.ID), Kind: "destructive"}}
+		run.Warn = []string{"The original is " + s.q.originalsNote(),
+			"A profile that lists languages removes the audio and subtitles in every other language from the new file."}
+		run.Actions = []link{{Text: "Start: replace the original", Href: fmt.Sprintf("replace-%s-%d-%s.html", parts[1], chosen.ID, sight([]string{src})), Kind: "destructive"}}
 		return s.render(view{Tab: "jobs", Title: "Replace the original?", Run: run,
 			Links: []link{{Text: "Back to the file", Href: fmt.Sprintf("pick-%s-%d.html", parts[1], chosen.ID)}}})
 	case "replace":
 		src, ok := arg(1)
 		chosen, ok2 := profile()
-		if !ok || !ok2 || !s.writable(src) {
+		if !ok || !ok2 || !s.writable(src) || parts[len(parts)-1] != sight([]string{src}) {
 			return s.render(gone)
 		}
 		return s.start(src, chosen, true, "")
@@ -629,7 +630,7 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 			}
 		} else if dir, ok := arg(3); ok && s.writable(dir) {
 			v.Lines = append(v.Lines, "In: "+dir)
-			v.Links = append(v.Links, link{Text: "Start: save in this folder", Href: fmt.Sprintf("save-%s-%s.html", at, parts[3]), Button: true, Kind: "primary"})
+			v.Links = append(v.Links, link{Text: "Start: save in this folder", Href: fmt.Sprintf("save-%s-%s-%s.html", at, parts[3], sight([]string{src, dir})), Button: true, Kind: "primary"})
 			for _, e := range entries(dir) {
 				if e.IsDir() {
 					v.Links = append(v.Links, link{Text: e.Name() + "/", Href: fmt.Sprintf("dest-%s-%d.html", at, s.id(filepath.Join(dir, e.Name()))), Icon: "folder"})
@@ -642,7 +643,7 @@ func (s *site) file(ctx context.Context, name string) (int, []byte) {
 		src, ok := arg(1)
 		chosen, ok2 := profile()
 		dir, ok3 := arg(3)
-		if !ok || !ok2 || !ok3 || !s.writable(dir) {
+		if !ok || !ok2 || !ok3 || !s.writable(dir) || parts[len(parts)-1] != sight([]string{src, dir}) {
 			return s.render(gone)
 		}
 		return s.start(src, chosen, false, dir)

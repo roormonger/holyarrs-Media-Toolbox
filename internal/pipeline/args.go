@@ -154,7 +154,7 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 		}
 		a = append(a, videoEncoderArgs(v, p.Video, opt)...)
 	}
-	if v.Untouched && v.Container == "mp4" {
+	if !v.Encode && v.Container == "mp4" {
 		a = append(a, "-strict", "unofficial") // or a copied Dolby Vision record is left out
 	}
 	if v.Container == "mp4" {
@@ -213,10 +213,8 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 		if plan.Explicit {
 			a = append(a, trackTags("a:"+idx, au.Lang, au.SetTitle, v.Container)...)
 			a = append(a, "-disposition:a:"+idx, disposition(au.Default, false, au.Flags))
-		} else if au.Default {
-			a = append(a, "-disposition:a:"+idx, "default")
 		} else {
-			a = append(a, "-disposition:a:"+idx, "0")
+			a = append(a, "-disposition:a:"+idx, onOff(au.Default, "default"))
 		}
 	}
 
@@ -228,15 +226,7 @@ func BuildArgs(src, dst string, plan Plan, p config.Profile, opt Options) []stri
 		} else {
 			a = append(a, "-c:s:"+idx, "copy")
 		}
-		disp := "0"
-		switch {
-		case s.Default && s.Forced:
-			disp = "default+forced"
-		case s.Default:
-			disp = "default"
-		case s.Forced:
-			disp = "forced"
-		}
+		disp := onOff(s.Default, "default") + onOff(s.Forced, "forced")
 		if plan.Explicit {
 			a = append(a, trackTags("s:"+idx, s.Lang, s.SetTitle, v.Container)...)
 			disp = disposition(s.Default, s.Forced, s.Flags)
@@ -307,6 +297,14 @@ func trackTags(spec, language string, title *string, container string) []string 
 		}
 	}
 	return a
+}
+
+// onOff switches one mark of a track and leaves its others, such as commentary, as they are.
+func onOff(on bool, mark string) string {
+	if on {
+		return "+" + mark
+	}
+	return "-" + mark
 }
 
 // disposition is ffmpeg's flag list for one output track, "0" for none.

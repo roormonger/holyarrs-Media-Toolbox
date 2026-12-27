@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // refused is why a file may not be changed where it is.
@@ -57,10 +60,23 @@ func (s *shelf) mayChange(ctx context.Context, path string) error {
 		s.folders, s.titles, s.read = folders, out.Titles, true
 	}
 	path = filepath.Clean(path)
+	real := realPath(path)
+	// inside is where path is in a folder; either can be reached through a link.
+	inside := func(dir string) (string, bool) {
+		if dir == "" {
+			return "", false
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil || !filepath.IsLocal(rel) {
+			rel, err = filepath.Rel(realPath(dir), real)
+		}
+		return rel, err == nil && filepath.IsLocal(rel)
+	}
 	var library libraryFolder
+	rel := "" // of path in it
 	for _, f := range s.folders {
-		if f.Path != "" && within(f.Path, path) && len(f.Path) > len(library.Path) {
-			library = f
+		if at, ok := inside(f.Path); ok && len(f.Path) > len(library.Path) {
+			library, rel = f, at
 		}
 	}
 	if library.ID == 0 {
@@ -69,16 +85,19 @@ func (s *shelf) mayChange(ctx context.Context, path string) error {
 	if library.LookOnly {
 		return lookOnlyWhy
 	}
+	if st, err := os.Stat(path); err == nil && st.IsDir() {
+		return nil // each file in it is asked about on its own
+	}
 	// The titles whose folder holds the file. Where HolyArrs names no folders,
 	// every title is asked.
 	named := false
 	var near []titleView
 	for _, t := range s.titles {
-		holds := t.FolderPath != "" && within(t.FolderPath, path)
+		_, holds := inside(t.FolderPath)
 		named = named || t.FolderPath != ""
 		for _, v := range t.Versions {
 			named = named || v.FolderPath != ""
-			if v.FolderPath != "" && within(v.FolderPath, path) {
+			if _, ok := inside(v.FolderPath); ok {
 				holds = true
 				if v.LookOnly {
 					return lookOnlyWhy
@@ -89,10 +108,25 @@ func (s *shelf) mayChange(ctx context.Context, path string) error {
 			near = append(near, t)
 		}
 	}
-	if !named {
-		near = s.titles
+	at := letters(rel)
+	other := func(t titleView) int { // 0 for a title named in the path
+		if name := letters(t.Name); name != "" && strings.Contains(at, name) {
+			return 0
+		}
+		return 1
 	}
+	if !named {
+		// The title named in the path first: it is nearly always the one.
+		near = slices.Clone(s.titles)
+		slices.SortStableFunc(near, func(a, b titleView) int { return other(a) - other(b) })
+	}
+	beside := false // an extra in the folder of a title named in the path
 	for _, t := range near {
+		// Every title named in the path is still asked: two can share the top
+		// folder, and the other one may own this file and protect it.
+		if beside && other(t) != 0 {
+			continue
+		}
 		files, ok := s.copies[t.ID]
 		if !ok {
 			var err error
@@ -102,12 +136,20 @@ func (s *shelf) mayChange(ctx context.Context, path string) error {
 			}
 			// A look-only version's files are not to be changed either.
 			for i := range files {
-				files[i].lookOnly = slices.ContainsFunc(versions, func(v titleVersion) bool { return v.ID == files[i].VersionID && v.LookOnly })
+				for _, v := range versions {
+					if v.ID == files[i].VersionID {
+						files[i].lookOnly, files[i].folder = v.LookOnly, v.FolderID
+					}
+				}
 			}
 			s.copies[t.ID] = files
 		}
 		for _, f := range files {
-			if filepath.Join(library.Path, filepath.FromSlash(f.RelativePath)) != path {
+			if f.folder != 0 && f.folder != library.ID {
+				continue
+			}
+			if p := filepath.Clean(filepath.FromSlash(f.RelativePath)); p != rel {
+				beside = beside || other(t) == 0 && top(p) == top(rel)
 				continue
 			}
 			if f.Protected {
@@ -116,9 +158,36 @@ func (s *shelf) mayChange(ctx context.Context, path string) error {
 			if f.lookOnly {
 				return lookOnlyWhy
 			}
+			if f.folder != 0 {
+				return nil // this is the file, no other title has it
+			}
 		}
 	}
 	return nil
+}
+
+// top is the first folder of a path in the Library.
+func top(rel string) string {
+	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	return first
+}
+
+// letters is a name without the marks and spaces that folders leave out.
+func letters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
+}
+
+// realPath is p with its links followed, or p itself when it is not there.
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
 }
 
 // seeding says whether a file is in the downloads folder.
@@ -127,13 +196,7 @@ func (q *jobs) seeding(path string) bool {
 	if downloads == "" {
 		return false
 	}
-	real := func(p string) string {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r
-		}
-		return p
-	}
-	return within(downloads, path) || within(real(downloads), real(path))
+	return within(downloads, path) || within(realPath(downloads), realPath(path))
 }
 
 // mayReplaceFile says whether a job may swap src for its result.

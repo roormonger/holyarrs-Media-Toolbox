@@ -5,10 +5,12 @@ package pipeline
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/roormonger/holyarrs-Media-Toolbox/internal/config"
 	"github.com/roormonger/holyarrs-Media-Toolbox/internal/ffmpeg"
+	names "github.com/roormonger/holyarrs-Media-Toolbox/internal/lang"
 )
 
 // Skip reasons.
@@ -19,6 +21,7 @@ const (
 	SkipNothingToDo = "nothing_to_do"
 	SkipLarger      = "larger"
 	SkipMP4Audio    = "mp4_audio"
+	SkipSilent      = "silent"
 )
 
 // Plan says what the output file will contain.
@@ -120,7 +123,7 @@ func lang(s ffmpeg.Stream) string {
 
 func inList(l string, keep []string) bool {
 	for _, k := range keep {
-		if k == l {
+		if names.SameLanguage(k, l) {
 			return true
 		}
 	}
@@ -204,6 +207,14 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 			keptAudio = allAudio
 		}
 	}
+	// A commentary in a wanted language does not make up for the film's own sound.
+	film := func(s ffmpeg.Stream) bool { return !isCommentary(s) }
+	if len(keptAudio) > 0 && !slices.ContainsFunc(keptAudio, film) && slices.ContainsFunc(allAudio, film) {
+		keptAudio = nil
+		if p.Audio.Languages.KeepAllIfNoMatch {
+			keptAudio = allAudio
+		}
+	}
 	if p.Audio.DropCommentary {
 		var main []ffmpeg.Stream
 		for _, a := range keptAudio {
@@ -217,8 +228,11 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 		}
 	}
 	plan.Audio = planAudio(keptAudio, p, &plan.Notes)
-	if p.Audio.Copy && len(plan.Audio) == 0 && len(keptAudio) > 0 {
-		return skip(SkipMP4Audio) // better left alone than made silent
+	if len(plan.Audio) == 0 && len(allAudio) > 0 { // better left alone than made silent
+		if p.Audio.Copy && len(keptAudio) > 0 {
+			return skip(SkipMP4Audio)
+		}
+		return skip(SkipSilent)
 	}
 
 	// Subtitles.
@@ -372,7 +386,7 @@ func defaultSubtitle(subs []SubOut, ext []ExtSubOut, src []ffmpeg.Stream, p conf
 	var plain, captions []*bool // captions are for the hard of hearing
 	add := func(l string, forced, sdh, commentary bool, mark *bool) {
 		switch {
-		case l != lang || forced == full || full && commentary:
+		case !names.SameLanguage(l, lang) || forced == full || full && commentary:
 		case full && sdh:
 			captions = append(captions, mark)
 		default:
@@ -557,6 +571,8 @@ func SkipText(reason string) string {
 		return "the result was not smaller than the source, so the original is kept"
 	case SkipNothingToDo:
 		return "nothing to change (the video, container and tracks are already as wanted)"
+	case SkipSilent:
+		return "no audio track would be left with this profile"
 	case SkipMP4Audio:
 		return "an mp4 file cannot hold this file's audio, and the profile does not process audio"
 	}

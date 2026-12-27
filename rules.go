@@ -175,6 +175,22 @@ func (r *rules) change(id int, edit func(*Rule)) {
 	}
 }
 
+// leave has the folder jobs that replace files leave path as it is now: a person
+// put it back.
+func (r *rules) leave(path string) {
+	for _, x := range r.all() {
+		if x.watch() != watchFolder || !x.Replace {
+			continue
+		}
+		r.change(x.ID, func(x *Rule) {
+			if x.Done == nil {
+				x.Done = map[string]string{}
+			}
+			x.Done[path] = "ok:" + signature(path)
+		})
+	}
+}
+
 func (r *rules) remove(id int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -40,7 +41,17 @@ func FromEnv() *Tools {
 
 // Command starts ffmpeg or ffprobe. The plugin replaces it to start them
 // through the loader it carries.
-var Command = exec.CommandContext
+var Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = Env()
+	return cmd
+}
+
+// Env is the environment ffmpeg gets: the plugin's own without what HolyArrs
+// gave it, so its key is not handed to a program that reads strangers' videos.
+func Env() []string {
+	return slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "HOLYARRS_") })
+}
 
 // run executes a program and returns its stdout. On failure the error carries the last
 // lines of stderr, which is where ffmpeg explains itself.

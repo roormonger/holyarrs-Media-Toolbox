@@ -72,6 +72,7 @@ type libFile struct {
 	State        string
 	Protected    bool
 	lookOnly     bool // of its version
+	folder       int64
 }
 
 // blockedTitle is what a fix needs to know of one title.
@@ -195,7 +196,10 @@ func (e blockedEntry) name() string {
 func hasFile(state string) bool { return state == "in_library" || state == "better_wanted" }
 
 // aboutAudio says whether HolyArrs' reason is one the tracks can answer.
-func aboutAudio(reason string) bool { return strings.Contains(strings.ToLower(reason), "audio") }
+func aboutAudio(reason string) bool {
+	reason = strings.ToLower(reason)
+	return strings.Contains(reason, "audio") && !strings.Contains(reason, "likely a fake")
+}
 
 // blocked reads the imports waiting in Review and the refused ones. Those in
 // fixing are listed whatever HolyArrs says of them.

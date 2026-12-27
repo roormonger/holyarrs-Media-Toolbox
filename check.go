@@ -40,7 +40,14 @@ type checkJob struct {
 	// ImportFiles are the files HolyArrs would import. A HolyArrs that does
 	// not send it leaves it nil.
 	ImportFiles []fileRef `json:"import_files"`
+	// Files are everything in the download.
+	Files []fileRef `json:"files"`
 }
+
+// handBack are the video types HolyArrs knows, discs among them.
+var handBack = map[string]bool{".mkv": true, ".mp4": true, ".m4v": true, ".avi": true, ".ts": true, ".m2ts": true,
+	".mov": true, ".wmv": true, ".webm": true, ".mpg": true, ".mpeg": true,
+	".iso": true, ".img": true, ".vob": true, ".ifo": true, ".bdmv": true, ".mts": true}
 
 type checkAnswer struct {
 	Answer string `json:"answer"`
@@ -136,7 +143,7 @@ func (q *jobs) look(ctx context.Context, key string, in checkJob, files []string
 		return j
 	}
 	switch {
-	case len(files) >= listedMax:
+	case len(files) >= listedMax, in.Kind == "show" && len(in.Files) >= listedMax:
 		return skip(fmt.Sprintf("this download has %d files or more, too many to be listed in full", listedMax))
 	}
 	// Files a torrent never fetched are listed but not there.
@@ -153,7 +160,32 @@ func (q *jobs) look(ctx context.Context, key string, in checkJob, files []string
 	for _, r := range q.folders {
 		roots = append(roots, r)
 	}
-	j.Base = baseOf(there, roots)
+	// A season pack can hold an episode the show does not list. HolyArrs does
+	// not import it, and loses it unless it is handed back with the rest.
+	var extra []string
+	if in.Kind == "show" {
+		for _, f := range in.Files {
+			root := q.folders[f.Folder]
+			if root == "" {
+				continue
+			}
+			p := filepath.Join(root, filepath.FromSlash(f.Path))
+			if !handBack[strings.ToLower(filepath.Ext(p))] || slices.Contains(files, p) {
+				continue
+			}
+			if st, err := os.Lstat(p); err == nil && st.Mode().IsRegular() {
+				extra = append(extra, p)
+			}
+		}
+	}
+	j.Base = baseOf(slices.Concat(there, extra), roots)
+	for _, f := range extra {
+		rel, err := filepath.Rel(j.Base, f)
+		if err != nil || !filepath.IsLocal(rel) {
+			return skip("the files do not share one folder")
+		}
+		j.Extra = append(j.Extra, rel)
+	}
 	var lookup error = errNoFolder
 	if q.hub != nil {
 		j.Info, lookup = q.hub.download(ctx, in.DownloadID)

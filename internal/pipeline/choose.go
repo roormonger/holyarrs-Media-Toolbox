@@ -72,6 +72,7 @@ func ChosenPlan(info *ffmpeg.Info, p config.Profile, transcode bool, choices []C
 	if transcode {
 		rules := p
 		rules.Audio.Copy = false // or an mp4 profile could skip the file for tracks not kept here
+		rules.Audio.KeepOthers, rules.Audio.Languages.KeepAllIfNoMatch = true, true
 		made := MakePlan(info, rules)
 		if made.Skip {
 			plan.Notes = append(plan.Notes, "the profile leaves this picture as it is: "+SkipText(made.SkipReason))
