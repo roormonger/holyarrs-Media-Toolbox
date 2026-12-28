@@ -1230,6 +1230,20 @@ func (q *jobs) sweep(now time.Time) {
 	if q.hub != nil && q.waiting() {
 		ended = q.hub.ended(context.Background())
 	}
+	// The Library is asked afterwards, without holding up the jobs.
+	for _, l := range q.clear(now, ended) {
+		if message := q.hub.outcome(context.Background(), l); message != "" {
+			q.mu.Lock()
+			l.job.Message = message
+			q.save()
+			q.mu.Unlock()
+		}
+	}
+}
+
+// clear removes the replacements whose time is up, and returns those whose
+// files were still in place.
+func (q *jobs) clear(now time.Time, ended func(int64) bool) (unsure []leftover) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	changed := false
@@ -1260,6 +1274,7 @@ func (q *jobs) sweep(now time.Time) {
 		case age < handedGrace || (left && age < handedMax):
 			continue
 		}
+		l := leftIn(j, dir)
 		if err := os.RemoveAll(dir); err != nil {
 			log.Printf("could not remove %s: %v", dir, err)
 			continue
@@ -1268,13 +1283,18 @@ func (q *jobs) sweep(now time.Time) {
 		switch {
 		case j.Handed.IsZero():
 			j.Message = "removed: HolyArrs never asked for it"
-		case left && over:
-			j.Message = "removed: HolyArrs did not take the new file"
 		case left:
-			j.Message = "removed after two days"
+			// Stands when the Library can't be asked.
+			l.ending = "removed after two days"
+			if over {
+				l.ending = "removed: HolyArrs is done with the download"
+			}
+			j.Message = l.ending
+			unsure = append(unsure, l)
 		}
 	}
 	if changed {
 		q.save()
 	}
+	return unsure
 }

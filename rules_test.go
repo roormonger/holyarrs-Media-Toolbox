@@ -458,3 +458,43 @@ func TestMediaTypesAndLibraryFoldersAgree(t *testing.T) {
 		t.Fatalf("%+v", x)
 	}
 }
+
+// A new file left in place is judged by what the Library holds, not by being left.
+func TestLeftoverSaysWhatWasImported(t *testing.T) {
+	for want, imported := range map[string]bool{
+		"imported": true,
+		"removed: HolyArrs is done with the download: the Library does not hold the new file": false,
+	} {
+		r := newRig(t, nil)
+		sample(t, filepath.Join(r.folders["downloads"], "Film.x264.mkv"), "libx264")
+		in := ask(1, "downloads", "Film.x264.mkv")
+		r.q.check(context.Background(), in)
+		r.work(t)
+		if a := r.q.check(context.Background(), in); a.Answer != "replace" {
+			t.Fatalf("%+v", a)
+		}
+		j := r.q.list[0]
+		j.Info = &info{TitleID: 40}
+		st, err := os.Stat(filepath.Join(r.folders["downloads"], filepath.FromSlash(j.Ready), j.Videos[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		size := st.Size()
+		if !imported {
+			size++
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			out := map[string]any{"downloads": []any{map[string]any{"id": 1, "phase": "done"}}}
+			if req.URL.Path == "/api/v1/titles/40/copies" {
+				out = map[string]any{"files": []any{map[string]any{"ID": 1, "Size": size, "State": "present"}}}
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		}))
+		r.q.hub = &hub{c: &client{target: srv.URL, http: srv.Client()}}
+		r.q.sweep(time.Now().Add(handedGrace + time.Minute))
+		if got := r.q.snapshot()[0].Message; got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+		srv.Close()
+	}
+}
