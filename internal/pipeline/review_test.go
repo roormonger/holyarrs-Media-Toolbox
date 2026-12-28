@@ -30,6 +30,29 @@ func TestAFilmKeepsItsOwnSound(t *testing.T) {
 		t.Errorf("the Japanese track is gone: %+v", pl.Audio)
 	}
 
+	// A Japanese film with an English audio description, marked either way.
+	for _, mark := range []func(*ffmpeg.Stream){
+		func(s *ffmpeg.Stream) { s.Flags = []string{"visual_impaired"} },
+		func(s *ffmpeg.Stream) { s.Title = "English Audio Description" },
+	} {
+		described := audio("ac3", "eng", 2, "stereo")
+		mark(&described)
+		p = profile()
+		p.Audio.Languages.Keep = []string{"eng"}
+		p.Audio.Languages.KeepAllIfNoMatch = true
+		pl = MakePlan(info(h264, audio("ac3", "jpn", 6, "5.1"), described), p)
+		film = false
+		for _, a := range pl.Audio {
+			film = film || a.SrcIndex == 1
+			if a.Default && a.SrcIndex != 1 {
+				t.Errorf("the description is the default: %+v", pl.Audio)
+			}
+		}
+		if !film {
+			t.Errorf("the Japanese track is gone: %+v", pl.Audio)
+		}
+	}
+
 	// A stereo film and a profile that only asks for 5.1.
 	p = profile()
 	p.Audio.KeepOthers = false

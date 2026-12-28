@@ -208,7 +208,7 @@ func MakePlanWith(info *ffmpeg.Info, p config.Profile, ext []ExternalSub) Plan {
 		}
 	}
 	// A commentary in a wanted language does not make up for the film's own sound.
-	film := func(s ffmpeg.Stream) bool { return !isCommentary(s) }
+	film := func(s ffmpeg.Stream) bool { return !isAside(s) }
 	if len(keptAudio) > 0 && !slices.ContainsFunc(keptAudio, film) && slices.ContainsFunc(allAudio, film) {
 		keptAudio = nil
 		if p.Audio.Languages.KeepAllIfNoMatch {

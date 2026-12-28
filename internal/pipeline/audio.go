@@ -83,7 +83,7 @@ func bestTrack(c []ffmpeg.Stream) ffmpeg.Stream {
 // source has nothing at or above it.
 func pickSource(tracks []ffmpeg.Stream, want int) (src ffmpeg.Stream, exact, ok bool) {
 	if main := slices.DeleteFunc(slices.Clone(tracks), func(s ffmpeg.Stream) bool {
-		return isCommentary(s) || slices.Contains(s.Flags, "visual_impaired")
+		return isAside(s)
 	}); len(main) > 0 {
 		tracks = main
 	}
@@ -156,7 +156,7 @@ func languageGroups(kept []ffmpeg.Stream, order []string) [][]ffmpeg.Stream {
 		}
 	}
 	extra := func(l string) int { // 1 for a language that only has a commentary: it comes last
-		if slices.ContainsFunc(byLang[l], func(s ffmpeg.Stream) bool { return !isCommentary(s) }) {
+		if slices.ContainsFunc(byLang[l], func(s ffmpeg.Stream) bool { return !isAside(s) }) {
 			return 0
 		}
 		return 1
@@ -290,7 +290,7 @@ func defaultAudio(out []AudioOut, wantDefault []bool, src []ffmpeg.Stream, p con
 		for _, s := range src {
 			original[s.Index] = s
 		}
-		commentary := func(i int) bool { return isCommentary(original[out[i].SrcIndex]) }
+		commentary := func(i int) bool { return isAside(original[out[i].SrcIndex]) }
 		for _, among := range [][]int{choices, in("und"), in("")} {
 			if film := slices.DeleteFunc(slices.Clone(among), commentary); len(film) > 0 {
 				choices = film
@@ -348,4 +348,12 @@ func describeAudio(a AudioOut) string {
 		how = "re-encoded from the"
 	}
 	return fmt.Sprintf("audio: %s %s %s %d kbps, %s %d-channel %s track", a.Lang, a.OutLayout, outCodecLabel(a.OutCodec), a.BitrateK, how, a.Channels, a.Codec)
+}
+
+// isAside says whether a track is not the film's own sound: a commentary or an
+// audio description, which some files mark only in the title.
+func isAside(s ffmpeg.Stream) bool {
+	title := strings.ToLower(s.Title)
+	return isCommentary(s) || slices.Contains(s.Flags, "visual_impaired") ||
+		strings.Contains(title, "audio description") || strings.Contains(title, "descriptive")
 }

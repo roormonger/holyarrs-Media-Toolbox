@@ -1,12 +1,12 @@
 {
   "id": "media-toolbox",
   "name": "Media Toolbox",
-  "version": "0.13.3",
+  "version": "0.13.4",
   "author": "roormonger",
   "description": "Transcode video, tidy audio and subtitles.",
   "icon_file": "icon.png",
   "long_description": "Transcode video, tidy audio and subtitles.\nBefore you approve, add every folder it needs: your download mount, and each mount where finished files should go. Press Add folder to see them all.\nInside: FFmpeg with x264, x265 and other libraries (GPL-3.0 or later), glibc (LGPL-2.1 or later) and GCC's libraries (GPL-3.0 with the runtime exception). Source and licences: github.com/roormonger/holyarrs-ffmpeg-bundle/blob/v0.1.2/SOURCES.md",
-  "whats_new": "Lists every source and licence of the FFmpeg it carries, and names deranjer as a developer.",
+  "whats_new": "Protected films stay safe when two share a folder, an audio description no longer counts as the film's own sound, and unlabelled tracks count as English unless the file name says otherwise.",
   "category": "Library",
   "how_it_works": [
     "Install it and give it your download folder, plus any folders you want to work on.",

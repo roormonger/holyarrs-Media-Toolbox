@@ -120,13 +120,7 @@ func (s *shelf) mayChange(ctx context.Context, path string) error {
 		near = slices.Clone(s.titles)
 		slices.SortStableFunc(near, func(a, b titleView) int { return other(a) - other(b) })
 	}
-	beside := false // an extra in the folder of a title named in the path
 	for _, t := range near {
-		// Every title named in the path is still asked: two can share the top
-		// folder, and the other one may own this file and protect it.
-		if beside && other(t) != 0 {
-			continue
-		}
 		files, ok := s.copies[t.ID]
 		if !ok {
 			var err error
@@ -149,7 +143,6 @@ func (s *shelf) mayChange(ctx context.Context, path string) error {
 				continue
 			}
 			if p := filepath.Clean(filepath.FromSlash(f.RelativePath)); p != rel {
-				beside = beside || other(t) == 0 && top(p) == top(rel)
 				continue
 			}
 			if f.Protected {
@@ -164,12 +157,6 @@ func (s *shelf) mayChange(ctx context.Context, path string) error {
 		}
 	}
 	return nil
-}
-
-// top is the first folder of a path in the Library.
-func top(rel string) string {
-	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
-	return first
 }
 
 // letters is a name without the marks and spaces that folders leave out.

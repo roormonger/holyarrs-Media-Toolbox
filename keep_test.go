@@ -55,7 +55,13 @@ func unlabelled(t *testing.T, path string) {
 func TestUnlabelledTracksAndCoversSurvive(t *testing.T) {
 	r := newRig(t, nil)
 	ctx := context.Background()
-	src := filepath.Join(r.folders["downloads"], "Film.mkv")
+	// Only a name that says another language leaves a track with none unknown.
+	plain := filepath.Join(r.folders["downloads"], "Film.mkv")
+	unlabelled(t, plain)
+	if info, err := r.q.tools.Probe(ctx, plain); err != nil || info.Audio()[1].Lang != "eng" || info.Audio()[1].Untagged {
+		t.Fatalf("%v: %+v", err, info)
+	}
+	src := filepath.Join(r.folders["downloads"], "Film.2020.GERMAN.1080p.mkv")
 	unlabelled(t, src)
 	info, err := r.q.tools.Probe(ctx, src)
 	if err != nil {

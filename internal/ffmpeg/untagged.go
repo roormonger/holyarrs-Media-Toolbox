@@ -1,14 +1,18 @@
 package ffmpeg
 
 // ffprobe says "eng" for a Matroska track that names no language, because that
-// is the format's default. The file is read here to tell the two apart, so that
-// an unlabelled track is not taken for English, or written back as English.
+// is the format's default, and HolyArrs reads it the same way. The default
+// stands unless the name of the file, or of its folder, says another language.
+// Then the file is read here to find the tracks that name none, so that they are
+// not taken for English, or written back as English.
 // Adapted from Media Tidy's mkv package.
 
 import (
 	"bufio"
 	"io"
 	"os"
+
+	"github.com/roormonger/holyarrs-Media-Toolbox/internal/lang"
 )
 
 const (
@@ -63,6 +67,9 @@ func untagged(path string) map[string][]bool {
 
 // markUntagged clears the language ffprobe assumed for tracks that have none.
 func markUntagged(info *Info, path string) {
+	if !lang.NamedForeign(path) {
+		return
+	}
 	found := untagged(path)
 	seen := map[string]int{}
 	for k := range info.Streams {

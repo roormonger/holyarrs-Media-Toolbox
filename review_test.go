@@ -41,6 +41,36 @@ func TestSharedTopFolderStillAsksTheOwner(t *testing.T) {
 	}
 }
 
+// Another title's protected film can sit in the folder of the title named in
+// the path.
+func TestAnotherTitlesFilmInTheSameFolderStaysProtected(t *testing.T) {
+	r, _, _ := guarded(t)
+	library := r.folders["folder 1"]
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		answer := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+		copies := func(path string, protected bool) {
+			answer(map[string]any{"versions": []map[string]any{{"id": 1, "library_folder_id": 1}},
+				"files": []map[string]any{{"VersionID": 1, "RelativePath": path, "Protected": protected}}})
+		}
+		switch req.URL.Path {
+		case "/api/v1/library-folders":
+			answer(map[string]any{"library_folders": []map[string]any{{"id": 1, "kind": "movie", "path": library}}})
+		case "/api/v1/titles":
+			answer(map[string]any{"titles": []map[string]any{{"id": 1, "name": "Big Buck Bunny"}, {"id": 2, "name": "The Empire Strikes Back"}}})
+		case "/api/v1/titles/1/copies":
+			copies("Big Buck Bunny/Big Buck Bunny.mkv", false)
+		case "/api/v1/titles/2/copies":
+			copies("Big Buck Bunny/Episode V.mkv", true)
+		}
+	}))
+	t.Cleanup(server.Close)
+	r.q.hub = &hub{c: &client{target: server.URL, http: server.Client()}}
+	path := filepath.Join(library, "Big Buck Bunny", "Episode V.mkv")
+	if err := r.q.shelf().mayChange(context.Background(), path); !errors.Is(err, protectedWhy) {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestSwapLeavesAChangedOrCancelledFileAlone(t *testing.T) {
 	for name, try := range map[string]func(ctx context.Context, cancel func(), made, src, was string) error{
 		"changed": func(ctx context.Context, _ func(), made, src, was string) error {
