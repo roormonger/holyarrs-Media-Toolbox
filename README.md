@@ -4,7 +4,7 @@ Re-encodes video and tidies audio and subtitle tracks, for new downloads before 
 
 ## Needs
 
-- HolyArrs 1.4.2 or newer. No system libraries are needed in the image: the plugin carries glibc.
+- HolyArrs 1.4.17 or newer. No system libraries are needed in the image: the plugin carries glibc.
 - A 64-bit Intel/AMD or ARM computer. There is no ffmpeg build for 32-bit ARM.
 - For NVIDIA encoders: an NVIDIA card and driver, and the settings in [Use an NVIDIA card](#use-an-nvidia-card).
 
